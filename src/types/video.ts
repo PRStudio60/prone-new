@@ -1,3 +1,10 @@
+import {
+  ModerationCategory,
+  ModerationResult,
+  ModerationRiskLevel,
+  ModerationStatus,
+} from './moderation';
+
 export type CategoryId =
   | 'all'
   | 'politics'
@@ -36,6 +43,7 @@ export interface PRVideo {
   thumbnailUrl: string;
   videoUrl?: string;
   captions: VideoCaption[];
+  audioTranscript?: string;
   views: number;
   likes: number;
   postedAtLabel: string;
@@ -43,6 +51,11 @@ export interface PRVideo {
   liked?: boolean;
   bookmarked?: boolean;
   isSample?: boolean;
+  moderationStatus?: ModerationStatus;
+  moderationScore?: number;
+  moderationRiskLevel?: ModerationRiskLevel;
+  moderationReason?: string;
+  moderationCategories?: ModerationCategory[];
 }
 
 export type SortMode = 'latest' | 'popular';
@@ -60,6 +73,8 @@ export interface NewVideoInput {
   thumbnailUrl: string;
   videoUrl?: string;
   captions?: VideoCaption[];
+  audioTranscript?: string;
+  moderationResult?: ModerationResult;
 }
 
 export interface RankedVideoItem {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Search, TrendingUp, X } from 'lucide-react';
+import { ArrowRight, Search, ShieldAlert, TrendingUp, X } from 'lucide-react';
 import { CategorySidebar } from './components/CategorySidebar';
+import { ModerationCenterModal } from './components/ModerationCenterModal';
 import { PostVideoModal } from './components/PostVideoModal';
 import { SavedCollectionView } from './components/SavedCollectionView';
 import { SettingsModal } from './components/SettingsModal';
@@ -10,8 +11,21 @@ import { TrendingRankingSection } from './components/TrendingRankingSection';
 import { TrialNoticeBanner } from './components/TrialNoticeBanner';
 import { VideoCard } from './components/VideoCard';
 import { INITIAL_VIDEOS } from './data/initialVideos';
+import {
+  AbuseTrackerState,
+  ModerationLogEntry,
+  ModerationPolicyConfig,
+  ModerationResult,
+} from './types/moderation';
 import { DEFAULT_USER_SETTINGS, UserSettings } from './types/settings';
 import { CategoryId, NewVideoInput, PRVideo, TrendingPeriod, ViewMode } from './types/video';
+import {
+  DEFAULT_MODERATION_POLICY,
+  mergePolicyConfig,
+  recordSubmissionAttempt,
+  recordViolationAttempt,
+} from './utils/moderationRules';
+import { runContentModerationCheck } from './utils/moderationService';
 import { prAudioEngine } from './utils/prAudioEngine';
 import {
   CATEGORIES,
@@ -25,6 +39,55 @@ import {
 const SETTINGS_STORAGE_KEY = 'prone-settings-v1';
 const BOOKMARKS_STORAGE_KEY = 'prone-bookmarks-v1';
 const LIKES_STORAGE_KEY = 'prone-likes-v1';
+const MODERATION_POLICY_STORAGE_KEY = 'prone-moderation-policy-v1';
+const MODERATION_LOGS_STORAGE_KEY = 'prone-moderation-logs-v1';
+const ABUSE_TRACKER_STORAGE_KEY = 'prone-abuse-tracker-v1';
+
+const DEFAULT_ABUSE_TRACKER: AbuseTrackerState = {
+  recentSubmissionTimestamps: [],
+  violationTimestamps: [],
+  cooldownUntilTs: null,
+};
+
+function loadModerationPolicy(): ModerationPolicyConfig {
+  try {
+    const raw = localStorage.getItem(MODERATION_POLICY_STORAGE_KEY);
+    if (!raw) return DEFAULT_MODERATION_POLICY;
+    return mergePolicyConfig(JSON.parse(raw) as Partial<ModerationPolicyConfig>);
+  } catch {
+    return DEFAULT_MODERATION_POLICY;
+  }
+}
+
+function loadModerationLogs(): ModerationLogEntry[] {
+  try {
+    const raw = localStorage.getItem(MODERATION_LOGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ModerationLogEntry[];
+    return Array.isArray(parsed) ? parsed.slice(0, 50) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadAbuseTracker(): AbuseTrackerState {
+  try {
+    const raw = localStorage.getItem(ABUSE_TRACKER_STORAGE_KEY);
+    if (!raw) return DEFAULT_ABUSE_TRACKER;
+    const parsed = JSON.parse(raw) as Partial<AbuseTrackerState>;
+    return {
+      recentSubmissionTimestamps: Array.isArray(parsed.recentSubmissionTimestamps)
+        ? parsed.recentSubmissionTimestamps
+        : [],
+      violationTimestamps: Array.isArray(parsed.violationTimestamps)
+        ? parsed.violationTimestamps
+        : [],
+      cooldownUntilTs: typeof parsed.cooldownUntilTs === 'number' ? parsed.cooldownUntilTs : null,
+    };
+  } catch {
+    return DEFAULT_ABUSE_TRACKER;
+  }
+}
 
 function loadInitialSettings(): UserSettings {
   try {
@@ -92,9 +155,18 @@ export default function App() {
   );
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [isModerationModalOpen, setIsModerationModalOpen] = useState(false);
 
   const [settings, setSettings] = useState<UserSettings>(loadInitialSettings);
   const [isMuted, setIsMuted] = useState<boolean>(() => loadInitialSettings().defaultMuted);
+
+  const [moderationPolicy, setModerationPolicy] = useState<ModerationPolicyConfig>(loadModerationPolicy);
+  const [moderationLogs, setModerationLogs] = useState<ModerationLogEntry[]>(loadModerationLogs);
+  const [abuseTracker, setAbuseTracker] = useState<AbuseTrackerState>(loadAbuseTracker);
+  const [moderationFeedback, setModerationFeedback] = useState<{
+    tone: 'warning' | 'info';
+    message: string;
+  } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -124,6 +196,20 @@ export default function App() {
       // Ignore storage errors
     }
   }, [videos]);
+
+  // Persist moderation policy, logs, and abuse tracker
+  useEffect(() => {
+    try {
+      localStorage.setItem(MODERATION_POLICY_STORAGE_KEY, JSON.stringify(moderationPolicy));
+      localStorage.setItem(
+        MODERATION_LOGS_STORAGE_KEY,
+        JSON.stringify(moderationLogs.slice(0, 50))
+      );
+      localStorage.setItem(ABUSE_TRACKER_STORAGE_KEY, JSON.stringify(abuseTracker));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [moderationPolicy, moderationLogs, abuseTracker]);
 
   // Sync active spotlight video ID to ?v= query parameter for shareable & indexable URLs
   useEffect(() => {
@@ -160,23 +246,33 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const publicVideos = useMemo(
+    () => videos.filter((v) => !v.moderationStatus || v.moderationStatus === 'published'),
+    [videos]
+  );
+
+  const pendingModerationVideos = useMemo(
+    () => videos.filter((v) => v.moderationStatus === 'pending_review'),
+    [videos]
+  );
+
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryId, number> = {
-      all: videos.length,
+      all: publicVideos.length,
       politics: 0,
       local: 0,
       school: 0,
       personal: 0,
       business: 0,
     };
-    for (const v of videos) {
+    for (const v of publicVideos) {
       counts[v.category] += 1;
     }
     return counts;
-  }, [videos]);
+  }, [publicVideos]);
 
   const savedCategoryCounts = useMemo(() => {
-    const saved = videos.filter((v) => v.bookmarked);
+    const saved = publicVideos.filter((v) => v.bookmarked);
     const counts: Record<CategoryId, number> = {
       all: saved.length,
       politics: 0,
@@ -189,23 +285,23 @@ export default function App() {
       counts[v.category] += 1;
     }
     return counts;
-  }, [videos]);
+  }, [publicVideos]);
 
   const savedCount = savedCategoryCounts.all;
 
   const trendingHashtags = useMemo(
-    () => extractTrendingHashtags(videos, 8),
-    [videos]
+    () => extractTrendingHashtags(publicVideos, 8),
+    [publicVideos]
   );
 
   const filteredVideos = useMemo(() => {
-    return filterVideos(videos, {
+    return filterVideos(publicVideos, {
       category: selectedCategory,
       query: searchQuery,
       onlyBookmarked: viewMode === 'saved',
       sortBy: viewMode === 'trending' ? 'popular' : 'latest',
     });
-  }, [videos, selectedCategory, searchQuery, viewMode]);
+  }, [publicVideos, selectedCategory, searchQuery, viewMode]);
 
   const rankedVideos = useMemo(
     () => computeTrendingRankings(filteredVideos, trendingPeriod, 5),
@@ -213,13 +309,13 @@ export default function App() {
   );
 
   const weeklyTopHighlight = useMemo(
-    () => computeTrendingRankings(videos, 'weekly', 1)[0] ?? null,
-    [videos]
+    () => computeTrendingRankings(publicVideos, 'weekly', 1)[0] ?? null,
+    [publicVideos]
   );
 
   const activeTheaterVideo = useMemo(
-    () => videos.find((v) => v.id === theaterVideoId) ?? null,
-    [videos, theaterVideoId]
+    () => publicVideos.find((v) => v.id === theaterVideoId) ?? null,
+    [publicVideos, theaterVideoId]
   );
 
   const handleTogglePreview = useCallback((videoId: string) => {
@@ -273,11 +369,60 @@ export default function App() {
     setIsMuted(next.defaultMuted);
   }, []);
 
+  const appendModerationLog = useCallback((entry: Omit<ModerationLogEntry, 'id'>) => {
+    const withId: ModerationLogEntry = {
+      ...entry,
+      id: `modlog-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    };
+    setModerationLogs((prev) => [withId, ...prev].slice(0, 50));
+  }, []);
+
+  const handleModerationChecked = useCallback(
+    (event: {
+      result: ModerationResult;
+      title: string;
+      creatorName: string;
+      targetVideoId: string;
+      isViolation: boolean;
+      countedSubmission: boolean;
+    }) => {
+      const nowTs = Date.now();
+      appendModerationLog({
+        targetVideoId: event.targetVideoId,
+        title: event.title,
+        creatorName: event.creatorName,
+        riskLevel: event.result.riskLevel,
+        score: event.result.score,
+        categories: event.result.categories,
+        action: event.result.action,
+        reason: event.result.aiError
+          ? `${event.result.reason} (${event.result.aiError})`
+          : event.result.reason,
+        source: event.result.source,
+        fallbackUsed: event.result.fallbackUsed,
+        timestamp: nowTs,
+      });
+
+      setAbuseTracker((prev) => {
+        let next = event.countedSubmission
+          ? recordSubmissionAttempt(prev, nowTs, moderationPolicy)
+          : prev;
+        if (event.isViolation) {
+          next = recordViolationAttempt(next, nowTs, moderationPolicy);
+        }
+        return next;
+      });
+    },
+    [appendModerationLog, moderationPolicy]
+  );
+
   const handleCreateVideo = useCallback((input: NewVideoInput) => {
     prAudioEngine.unlock();
     const hashtags = parseHashtags(input.hashtagsInput);
     const initials = input.creatorName.trim().slice(0, 1).toUpperCase() || 'P';
     const newId = `prone-user-${Date.now()}`;
+    const modResult = input.moderationResult;
+    const isPending = modResult?.action === 'pending_review';
 
     const created: PRVideo = {
       id: newId,
@@ -300,20 +445,187 @@ export default function App() {
               { timeSec: 0, text: `00:00 — ${input.title}` },
               { timeSec: Math.floor(input.durationSec * 0.45), text: input.summary },
             ],
+      audioTranscript: input.audioTranscript,
       views: 1,
       likes: 0,
       postedAtLabel: 'たった今',
       createdAtTs: Date.now(),
       liked: false,
       bookmarked: false,
+      moderationStatus: isPending ? 'pending_review' : 'published',
+      moderationScore: modResult?.score ?? 0,
+      moderationRiskLevel: modResult?.riskLevel ?? 'low',
+      moderationReason: modResult?.reason,
+      moderationCategories: modResult?.categories,
     };
 
     setVideos((prev) => [created, ...prev]);
+
+    if (isPending) {
+      setPreviewPlayingId(null);
+      setModerationFeedback({
+        tone: 'warning',
+        message: `「${input.title}」は要確認判定（スコア ${modResult?.score ?? 50}）のため一般公開を保留し、安全管理センターの「審査待ち」に格納しました。`,
+      });
+      return;
+    }
+
+    if (modResult?.fallbackUsed) {
+      setModerationFeedback({
+        tone: 'info',
+        message: `「${input.title}」を公開しました（ルールベース安全審査によるフォールバック判定を適用）。`,
+      });
+    } else {
+      setModerationFeedback(null);
+    }
+
     setViewMode('timeline');
     setSelectedCategory(input.category);
     setSearchQuery('');
     setPreviewPlayingId(newId);
   }, []);
+
+  const handleApprovePendingVideo = useCallback(
+    (videoId: string) => {
+      const target = videos.find((v) => v.id === videoId);
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === videoId
+            ? { ...v, moderationStatus: 'published', moderationRiskLevel: 'low' }
+            : v
+        )
+      );
+      if (target) {
+        appendModerationLog({
+          targetVideoId: target.id,
+          title: target.title,
+          creatorName: target.creatorName,
+          riskLevel: 'low',
+          score: target.moderationScore ?? 0,
+          categories: target.moderationCategories ?? ['safe'],
+          action: 'admin_approved',
+          reason: '管理者確認により問題なしと判断し一般公開を承認しました。',
+          source: 'manual_admin',
+          fallbackUsed: false,
+          timestamp: Date.now(),
+        });
+        setModerationFeedback({
+          tone: 'info',
+          message: `「${target.title}」を承認し、タイムラインへ公開しました。`,
+        });
+      }
+    },
+    [videos, appendModerationLog]
+  );
+
+  const handleDeleteModeratedVideo = useCallback(
+    (videoId: string) => {
+      const target = videos.find((v) => v.id === videoId);
+      setVideos((prev) => prev.filter((v) => v.id !== videoId));
+      if (theaterVideoId === videoId) setTheaterVideoId(null);
+      if (previewPlayingId === videoId) setPreviewPlayingId(null);
+
+      if (target) {
+        appendModerationLog({
+          targetVideoId: target.id,
+          title: target.title,
+          creatorName: target.creatorName,
+          riskLevel: target.moderationRiskLevel ?? 'high',
+          score: target.moderationScore ?? 80,
+          categories: target.moderationCategories ?? ['harassment'],
+          action: 'admin_deleted',
+          reason: '管理者操作により規約違反コンテンツとして完全削除しました。',
+          source: 'manual_admin',
+          fallbackUsed: false,
+          timestamp: Date.now(),
+        });
+        setModerationFeedback({
+          tone: 'info',
+          message: `「${target.title}」を削除しました。`,
+        });
+      }
+    },
+    [videos, theaterVideoId, previewPlayingId, appendModerationLog]
+  );
+
+  const handleReportVideo = useCallback(
+    async (videoId: string) => {
+      const target = videos.find((v) => v.id === videoId);
+      if (!target) return;
+
+      setTheaterVideoId(null);
+      setPreviewPlayingId(null);
+
+      const recheck = await runContentModerationCheck(
+        {
+          title: target.title,
+          summary: target.summary,
+          creatorName: target.creatorName,
+          creatorRole: target.creatorRole,
+          hashtags: target.hashtags,
+          captionsText: target.captions.map((c) => c.text).join(' '),
+          audioTranscript: target.audioTranscript,
+          durationSec: target.durationSec,
+        },
+        moderationPolicy
+      );
+
+      if (recheck.action === 'blocked') {
+        setVideos((prev) => prev.filter((v) => v.id !== videoId));
+        appendModerationLog({
+          targetVideoId: target.id,
+          title: target.title,
+          creatorName: target.creatorName,
+          riskLevel: 'high',
+          score: recheck.score,
+          categories: recheck.categories,
+          action: 'deleted',
+          reason: `通報に伴う再審査で高リスクと判定されたため自動削除しました（${recheck.reason}）。`,
+          source: recheck.source,
+          fallbackUsed: recheck.fallbackUsed,
+          timestamp: Date.now(),
+        });
+        setModerationFeedback({
+          tone: 'warning',
+          message: `通報を受けた「${target.title}」は再審査で高リスク判定となり、自動削除されました。`,
+        });
+        return;
+      }
+
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === videoId
+            ? {
+                ...v,
+                moderationStatus: 'pending_review',
+                moderationRiskLevel: 'medium',
+                moderationScore: Math.max(recheck.score, 45),
+                moderationReason: `ユーザー通報により一般公開を一時停止し審査待ちへ移動しました（${recheck.reason}）。`,
+                moderationCategories: recheck.categories,
+              }
+            : v
+        )
+      );
+      appendModerationLog({
+        targetVideoId: target.id,
+        title: target.title,
+        creatorName: target.creatorName,
+        riskLevel: 'medium',
+        score: Math.max(recheck.score, 45),
+        categories: recheck.categories,
+        action: 'pending_review',
+        reason: `ユーザー通報により一般公開を一時非表示にし、要審査キューへ移動しました。`,
+        source: 'manual_admin',
+        fallbackUsed: recheck.fallbackUsed,
+        timestamp: Date.now(),
+      });
+      setModerationFeedback({
+        tone: 'warning',
+        message: `「${target.title}」の通報を受け付け、一般タイムラインから一時非表示にしました（安全管理センターで確認可能）。`,
+      });
+    },
+    [videos, moderationPolicy, appendModerationLog]
+  );
 
   const activeCategoryMeta = getCategoryMeta(selectedCategory);
 
@@ -328,7 +640,9 @@ export default function App() {
         }}
         onOpenPostModal={() => setIsPostModalOpen(true)}
         onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
+        onOpenModerationModal={() => setIsModerationModalOpen(true)}
         savedCount={savedCount}
+        pendingModerationCount={pendingModerationVideos.length}
       />
 
       <div className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 flex flex-col lg:flex-row">
@@ -347,6 +661,46 @@ export default function App() {
 
         <main className="flex-1 min-w-0 py-6 lg:pl-7 space-y-5">
           <TrialNoticeBanner />
+
+          {moderationFeedback && (
+            <div
+              role="status"
+              className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+                moderationFeedback.tone === 'warning'
+                  ? 'bg-[#D97706]/10 border-[#F59E0B]/40 text-[var(--text-primary)]'
+                  : 'bg-[#5E6AD2]/10 border-[#5E6AD2]/35 text-[var(--text-primary)]'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldAlert
+                  className={`w-4 h-4 shrink-0 mt-0.5 ${
+                    moderationFeedback.tone === 'warning' ? 'text-[#D97706]' : 'text-[#5E6AD2]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div className="space-y-1 min-w-0">
+                  <p className="leading-relaxed break-words">{moderationFeedback.message}</p>
+                  {pendingModerationVideos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsModerationModalOpen(true)}
+                      className="text-[#5E6AD2] hover:underline font-medium cursor-pointer"
+                    >
+                      安全管理・モデレーションセンターを開く ({pendingModerationVideos.length}件)
+                    </button>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModerationFeedback(null)}
+                aria-label="通知を閉じる"
+                className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Workspace Header + Search Bar */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[var(--border-hairline)]">
@@ -600,12 +954,16 @@ export default function App() {
         onToggleLike={handleToggleLike}
         onToggleBookmark={handleToggleBookmark}
         onSelectHashtag={handleSelectHashtag}
+        onReportVideo={handleReportVideo}
       />
 
       <PostVideoModal
         isOpen={isPostModalOpen}
         onClose={() => setIsPostModalOpen(false)}
         onSubmit={handleCreateVideo}
+        moderationPolicy={moderationPolicy}
+        abuseTracker={abuseTracker}
+        onModerationChecked={handleModerationChecked}
       />
 
       <SettingsModal
@@ -613,6 +971,20 @@ export default function App() {
         onClose={() => setIsSettingsModalOpen(false)}
         settings={settings}
         onUpdateSettings={handleUpdateSettings}
+      />
+
+      <ModerationCenterModal
+        isOpen={isModerationModalOpen}
+        onClose={() => setIsModerationModalOpen(false)}
+        pendingVideos={pendingModerationVideos}
+        logs={moderationLogs}
+        policy={moderationPolicy}
+        abuseTracker={abuseTracker}
+        onUpdatePolicy={setModerationPolicy}
+        onApproveVideo={handleApprovePendingVideo}
+        onDeleteVideo={handleDeleteModeratedVideo}
+        onClearCooldown={() => setAbuseTracker(DEFAULT_ABUSE_TRACKER)}
+        onClearLogs={() => setModerationLogs([])}
       />
     </div>
   );

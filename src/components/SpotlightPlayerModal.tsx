@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Eye,
+  Flag,
   Heart,
   Pause,
   Play,
@@ -39,6 +40,7 @@ interface SpotlightPlayerModalProps {
   onToggleLike: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
   onSelectHashtag: (tag: string) => void;
+  onReportVideo?: (videoId: string) => void;
 }
 
 export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
@@ -55,6 +57,7 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
   onToggleLike,
   onToggleBookmark,
   onSelectHashtag,
+  onReportVideo,
 }) => {
   const [isPlaying, setIsPlaying] = useState(true);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -524,13 +527,29 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
                 ※これはプラットフォームのサンプル（デモ）動画です
               </p>
             )}
-            <div className="flex items-center gap-3 text-xs text-[var(--text-subtle)] font-mono tabular-nums pt-1">
-              <span className="inline-flex items-center gap-1">
-                <Eye className="w-3.5 h-3.5" />
-                {formatCompactCount(video.views)}回再生
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{video.creatorRole}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-subtle)] font-mono tabular-nums pt-1">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <Eye className="w-3.5 h-3.5" />
+                  {formatCompactCount(video.views)}回再生
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{video.creatorRole}</span>
+              </div>
+
+              {onReportVideo && !video.isSample && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    prAudioEngine.stopAll();
+                    onReportVideo(video.id);
+                  }}
+                  className="inline-flex items-center gap-1 font-sans text-[11px] text-[var(--text-subtle)] hover:text-[#F06B7E] transition-colors cursor-pointer"
+                >
+                  <Flag className="w-3 h-3" aria-hidden="true" />
+                  <span>問題を報告</span>
+                </button>
+              )}
             </div>
           </div>
 

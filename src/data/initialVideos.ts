@@ -16,7 +16,6 @@ export const INITIAL_VIDEOS: PRVideo[] = [
     creatorAccent: '#D48A3E',
     hashtags: ['#部活PR', '#吹奏楽部', '#新入生歓迎', '#定期演奏会'],
     thumbnailUrl: CATEGORY_THUMBNAILS.school,
-    videoUrl: '/videos/sample-school-club.mp4',
     captions: [
       { timeSec: 0, text: '00:00 — 放課後の音楽室から、72人の響きを55秒でお届けします。' },
       { timeSec: 14, text: '00:14 — 半数以上が高校から楽器を始めた初心者。先輩が基礎からサポートします。' },
@@ -45,7 +44,6 @@ export const INITIAL_VIDEOS: PRVideo[] = [
     creatorAccent: '#5E6AD2',
     hashtags: ['#政治行政', '#自治体DX', '#子育て支援', '#公開政策'],
     thumbnailUrl: CATEGORY_THUMBNAILS.politics,
-    videoUrl: '/videos/sample-politics-civic.mp4',
     captions: [
       { timeSec: 0, text: '00:00 — 2026年度の新規施策から、暮らしに直結する3つの変化を1分で紹介します。' },
       { timeSec: 16, text: '00:16 — 0〜2歳児の保育料負担軽減と、オンラインでの電子申請100%化を実現。' },
@@ -74,7 +72,6 @@ export const INITIAL_VIDEOS: PRVideo[] = [
     creatorAccent: '#4C9A7A',
     hashtags: ['#クレープ屋', '#下北沢グルメ', '#商店街スイーツ', '#ローカルPR'],
     thumbnailUrl: CATEGORY_THUMBNAILS.local,
-    videoUrl: '/videos/sample-crepe-shop.mp4',
     captions: [
       { timeSec: 0, text: '00:00 — 下北沢南口から徒歩3分。毎朝仕込む発酵バター生地のクレープ専門店です。' },
       { timeSec: 12, text: '00:12 — 220度の鉄板で外はパリッと、中はもっちり焼き上げるのがこだわり。' },
@@ -103,7 +100,6 @@ export const INITIAL_VIDEOS: PRVideo[] = [
     creatorAccent: '#8F7AE5',
     hashtags: ['#美容室PR', '#表参道サロン', '#似合わせボブ', '#髪質改善'],
     thumbnailUrl: CATEGORY_THUMBNAILS.personal,
-    videoUrl: '/videos/sample-hair-salon.mp4',
     captions: [
       { timeSec: 0, text: '00:00 — 「サロン帰りの仕上がりを自宅でも再現したい」そんな悩みに応える美容室です。' },
       { timeSec: 14, text: '00:14 — 施術前に骨格・生え癖を診断し、乾かすだけでまとまるラインを設計。' },
@@ -132,7 +128,6 @@ export const INITIAL_VIDEOS: PRVideo[] = [
     creatorAccent: '#5E6AD2',
     hashtags: ['#企業PR', '#SaaS', '#エンジニア採用', '#DX推進'],
     thumbnailUrl: CATEGORY_THUMBNAILS.business,
-    videoUrl: '/videos/sample-corporate-pr.mp4',
     captions: [
       { timeSec: 0, text: '00:00 — 社内に散らばる売上・在庫・顧客データを1画面に統合するソラリス・テックです。' },
       { timeSec: 15, text: '00:15 — ノーコード接続で導入初日からリアルタイムダッシュボードを自動構築。' },

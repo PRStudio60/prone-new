@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Settings } from 'lucide-react';
+import { Plus, Settings, Shield } from 'lucide-react';
 import { ViewMode } from '../types/video';
 import { PROneLogoMark } from './PROneLogoMark';
 
@@ -8,7 +8,9 @@ interface TopBarProps {
   onChangeViewMode: (mode: ViewMode) => void;
   onOpenPostModal: () => void;
   onOpenSettingsModal: () => void;
+  onOpenModerationModal: () => void;
   savedCount: number;
+  pendingModerationCount: number;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -16,7 +18,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onChangeViewMode,
   onOpenPostModal,
   onOpenSettingsModal,
+  onOpenModerationModal,
   savedCount,
+  pendingModerationCount,
 }) => {
   const navItems: { id: ViewMode; label: string }[] = [
     { id: 'timeline', label: 'タイムライン' },
@@ -79,6 +83,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>投稿する</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenModerationModal}
+            aria-label="安全管理・モデレーションを開く"
+            title="安全管理・モデレーション"
+            className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[#5E6AD2]/60 hover:scale-[1.03] active:scale-[0.96] transition-all duration-150 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2]"
+          >
+            <Shield className="w-4 h-4" aria-hidden="true" />
+            {pendingModerationCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded bg-[#D97706] text-white text-[10px] font-mono font-semibold flex items-center justify-center leading-none">
+                {pendingModerationCount}
+              </span>
+            )}
           </button>
 
           <button
