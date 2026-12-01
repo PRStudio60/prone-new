@@ -21,11 +21,11 @@ export const TrialNoticeBanner: React.FC = () => {
               試験運用中
             </span>
             <p className="text-xs sm:text-[13px] font-medium text-[var(--text-primary)] leading-relaxed break-words">
-              試験段階ですので、ぜひ気軽に動画を投稿してテストにご協力ください！
+              まずは気軽に動画投稿をお試しください！スマホ一発撮りや写真スライドショーでも参加できます。
             </p>
           </div>
           <p className="text-[11px] sm:text-xs text-[var(--text-muted)] leading-relaxed break-words">
-            ※現在、試験運用中のため、投稿された動画やデータは予告なく変更・削除される場合があります。
+            ※試験運用中のため、不具合修正や仕様変更を行う場合があります（可能な限りデータは引き継ぎます）。
           </p>
         </div>
       </div>

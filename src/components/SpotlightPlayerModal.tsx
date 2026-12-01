@@ -23,6 +23,12 @@ import {
   getActiveCaption,
   getCategoryMeta,
 } from '../utils/videoUtils';
+import { resolveVideoMonetization } from '../utils/monetizationUtils';
+import {
+  DisclosureBadge,
+  SpotlightCtaSlot,
+  SpotlightSupportSlot,
+} from './MonetizationSlots';
 import { OneMinuteTimerBadge } from './OneMinuteTimerBadge';
 import { InlineShareBar, ShareMenuButton } from './ShareButtons';
 
@@ -40,8 +46,10 @@ interface SpotlightPlayerModalProps {
   onToggleLike: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
   onSelectHashtag: (tag: string) => void;
-  onReportVideo?: (videoId: string) => void;
+  onReportVideo?: (video: PRVideo) => void;
 }
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
   video,
@@ -198,8 +206,22 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
   if (!video) return null;
 
   const category = getCategoryMeta(video.category);
+  const monetization = resolveVideoMonetization(video);
   const progressPct = computeProgressRatio(elapsedSec, video.durationSec) * 100;
   const activeCaption = getActiveCaption(video, elapsedSec);
+  const isRecentUserPost =
+    !video.isSample && Date.now() - video.createdAtTs <= ONE_DAY_MS;
+  const activeSlideIndex =
+    video.slides && video.slides.length > 0
+      ? Math.min(
+          video.slides.length - 1,
+          Math.floor((elapsedSec / Math.max(1, video.durationSec)) * video.slides.length)
+        )
+      : 0;
+  const activeImageSrc =
+    video.slides && video.slides.length > 0
+      ? video.slides[activeSlideIndex].imageUrl
+      : video.thumbnailUrl;
 
   const handleSeek = (nextSec: number) => {
     setElapsedSec(nextSec);
@@ -250,7 +272,7 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
               />
             ) : (
               <img
-                src={video.thumbnailUrl}
+                src={activeImageSrc}
                 alt={video.title}
                 referrerPolicy="no-referrer"
                 className={`w-full h-full object-cover transition-transform duration-700 ease-out ${
@@ -267,14 +289,35 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
             {/* Top Overlay */}
             <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
-                {video.isSample && (
+                {video.isSample ? (
                   <span className="px-2 py-1 rounded-md bg-[#D97706] border border-[#F59E0B]/40 text-white text-[11px] font-mono font-semibold tracking-wider uppercase shadow-[0_2px_10px_rgba(217,119,6,0.45)] whitespace-nowrap shrink-0">
                     SAMPLE
                   </span>
+                ) : (
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isRecentUserPost && (
+                      <span className="px-1.5 py-1 rounded-md bg-[#10B981] text-white text-[10px] font-mono font-semibold tracking-wider uppercase whitespace-nowrap">
+                        NEW
+                      </span>
+                    )}
+                    <span className="px-2 py-1 rounded-md bg-[#5E6AD2] text-white text-[11px] font-medium whitespace-nowrap">
+                      ユーザー投稿
+                    </span>
+                  </div>
                 )}
+                <DisclosureBadge
+                  disclosureType={monetization.disclosureType}
+                  isSponsored={monetization.isSponsored}
+                  compact
+                />
                 <span className="text-xs font-medium text-[#E5E8F0] bg-[#0F1117]/85 border border-[#2A2E3D] px-2.5 py-1 rounded-md whitespace-nowrap truncate">
                   {category.label}
                 </span>
+                {video.slides && video.slides.length > 0 && (
+                  <span className="hidden sm:inline-flex px-2 py-1 rounded-md bg-[#0F1117]/85 border border-[#2A2E3D] text-[11px] font-mono tabular-nums text-[#C9D0E0] whitespace-nowrap shrink-0">
+                    スライド {activeSlideIndex + 1}/{video.slides.length}
+                  </span>
+                )}
               </div>
 
               <OneMinuteTimerBadge
@@ -476,6 +519,14 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
                 <ShareMenuButton video={video} menuPlacement="top" />
               </div>
             </div>
+
+            {/* Prominent One-Tap Share Strip (X Share + Copy URL + LINE + Facebook) */}
+            <div className="pt-2.5 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2.5">
+              <span className="text-[11px] font-medium text-[var(--text-subtle)] shrink-0">
+                共有・拡散（OGPリンク対応）
+              </span>
+              <InlineShareBar video={video} />
+            </div>
           </div>
         </div>
 
@@ -537,29 +588,24 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
                 <span>{video.creatorRole}</span>
               </div>
 
-              {onReportVideo && !video.isSample && (
+              {onReportVideo && (
                 <button
                   type="button"
                   onClick={() => {
                     prAudioEngine.stopAll();
-                    onReportVideo(video.id);
+                    onReportVideo(video);
                   }}
                   className="inline-flex items-center gap-1 font-sans text-[11px] text-[var(--text-subtle)] hover:text-[#F06B7E] transition-colors cursor-pointer"
                 >
                   <Flag className="w-3 h-3" aria-hidden="true" />
-                  <span>問題を報告</span>
+                  <span>通報（報告）</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* Direct One-Tap SNS Share Buttons (X, LINE, Facebook, Copy Link) */}
-          <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2">
-            <p className="text-xs font-medium text-[var(--text-muted)]">
-              ワンタップで拡散・共有
-            </p>
-            <InlineShareBar video={video} />
-          </div>
+          <SpotlightCtaSlot video={video} />
+          <SpotlightSupportSlot video={video} />
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3 border-t border-[var(--border-hairline)]">
             {video.hashtags.map((tag) => (

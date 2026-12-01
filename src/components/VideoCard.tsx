@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Eye,
+  Flag,
   Heart,
   Maximize2,
   Pause,
@@ -18,6 +19,8 @@ import {
   getActiveCaption,
   getCategoryMeta,
 } from '../utils/videoUtils';
+import { resolveVideoMonetization } from '../utils/monetizationUtils';
+import { DisclosureBadge } from './MonetizationSlots';
 import { OneMinuteTimerBadge } from './OneMinuteTimerBadge';
 import { ShareMenuButton } from './ShareButtons';
 
@@ -34,7 +37,10 @@ interface VideoCardProps {
   onToggleLike: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
   onSelectHashtag: (tag: string) => void;
+  onReportVideo?: (video: PRVideo) => void;
 }
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export const VideoCard: React.FC<VideoCardProps> = ({
   video,
@@ -49,12 +55,17 @@ export const VideoCard: React.FC<VideoCardProps> = ({
   onToggleLike,
   onToggleBookmark,
   onSelectHashtag,
+  onReportVideo,
 }) => {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [imgError, setImgError] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastSpokenCaptionRef = useRef<string>('');
   const category = getCategoryMeta(video.category);
+  const monetization = resolveVideoMonetization(video);
+
+  const isRecentUserPost =
+    !video.isSample && Date.now() - video.createdAtTs <= ONE_DAY_MS;
 
   // Sync mute & volume to native video element and Web Audio engine
   useEffect(() => {
@@ -88,7 +99,6 @@ export const VideoCard: React.FC<VideoCardProps> = ({
       el.muted = isMuted;
       el.volume = volume;
       void el.play().catch(() => {
-        // Fallback to muted playback only if browser rejects unmuted autoplay
         el.muted = true;
         void el.play().catch(() => {});
       });
@@ -145,6 +155,19 @@ export const VideoCard: React.FC<VideoCardProps> = ({
     : 0;
   const liveCaption = getActiveCaption(video, elapsedSec);
 
+  // Determine active visual frame (supports photo slideshow PRs)
+  const activeSlideIndex =
+    video.slides && video.slides.length > 0 && isPreviewPlaying
+      ? Math.min(
+          video.slides.length - 1,
+          Math.floor((elapsedSec / Math.max(1, video.durationSec)) * video.slides.length)
+        )
+      : 0;
+  const activeImageSrc =
+    video.slides && video.slides.length > 0 && isPreviewPlaying
+      ? video.slides[activeSlideIndex].imageUrl
+      : video.thumbnailUrl;
+
   return (
     <article
       className={`group flex flex-col bg-[var(--bg-surface)] border rounded-xl overflow-hidden transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 ${
@@ -172,7 +195,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
           />
         ) : !imgError ? (
           <img
-            src={video.thumbnailUrl}
+            src={activeImageSrc}
             alt={`${video.title}のプレビュー`}
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
@@ -193,14 +216,30 @@ export const VideoCard: React.FC<VideoCardProps> = ({
           aria-hidden="true"
         />
 
-        {/* Top Bar Inside Frame: SAMPLE Badge + Category Label & 1-Minute Timer Indicator */}
-        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+        {/* Top Bar Inside Frame: SAMPLE vs NEW/User Badge + Category Label & 1-Minute Timer */}
+        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
           <div className="flex items-center gap-1.5 min-w-0">
-            {video.isSample && (
+            {video.isSample ? (
               <span className="px-2 py-0.5 rounded-md bg-[#D97706] border border-[#F59E0B]/40 text-white text-[10px] font-mono font-semibold tracking-wider uppercase shadow-[0_2px_10px_rgba(217,119,6,0.45)] whitespace-nowrap shrink-0">
                 SAMPLE
               </span>
+            ) : (
+              <div className="flex items-center gap-1 shrink-0">
+                {isRecentUserPost && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#10B981] text-white text-[10px] font-mono font-semibold tracking-wider uppercase whitespace-nowrap">
+                    NEW
+                  </span>
+                )}
+                <span className="px-2 py-0.5 rounded-md bg-[#5E6AD2] text-white text-[10px] font-medium whitespace-nowrap">
+                  ユーザー投稿
+                </span>
+              </div>
             )}
+            <DisclosureBadge
+              disclosureType={monetization.disclosureType}
+              isSponsored={monetization.isSponsored}
+              compact
+            />
             <span className="text-[11px] font-medium text-[#E5E8F0] bg-[#0F1117]/80 backdrop-blur-sm border border-[#2A2E3D] px-2 py-0.5 rounded-md whitespace-nowrap truncate">
               {category.label}
             </span>
@@ -222,18 +261,21 @@ export const VideoCard: React.FC<VideoCardProps> = ({
             onOpenTheater(video.id);
           }}
           className="absolute inset-0 w-full h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5E6AD2]"
-          aria-label={`${video.title}をシアタープレイヤーで開く`}
+          aria-label={`${video.title}を拡大視聴で開く`}
         />
 
-        {/* Centered Indigo Play Icon Indicator */}
+        {/* Centered Indigo Play Icon Indicator + Hover Guidance */}
         {!isPreviewPlaying && (
           <div
-            className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 pointer-events-none"
             aria-hidden="true"
           >
-            <div className="w-11 h-11 rounded-full bg-[#5E6AD2]/90 border border-[#8E98F5]/40 text-white flex items-center justify-center shadow-[0_0_24px_rgba(94,106,210,0.5)] opacity-80 scale-95 group-hover:opacity-100 group-hover:scale-110 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]">
+            <div className="w-11 h-11 rounded-full bg-[#5E6AD2]/90 border border-[#8E98F5]/40 text-white flex items-center justify-center shadow-[0_0_24px_rgba(94,106,210,0.5)] opacity-85 scale-95 group-hover:opacity-100 group-hover:scale-110 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]">
               <Play className="w-4 h-4 fill-current translate-x-[1px]" />
             </div>
+            <span className="px-2 py-0.5 rounded bg-[#0F1117]/80 border border-[#2A2E3D] text-[10px] text-[#E5E8F0] opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+              クリックで拡大視聴
+            </span>
           </div>
         )}
 
@@ -246,7 +288,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
           </div>
         )}
 
-        {/* Bottom Frame Quick Controls */}
+        {/* Bottom Frame Quick Controls: Preview + Mute (hover/active) + Theater */}
         <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 z-10 pointer-events-none">
           <div className="flex items-center gap-1.5 pointer-events-auto">
             <button
@@ -264,7 +306,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
               aria-label={
                 isPreviewPlaying
                   ? `${video.title}のプレビューを停止`
-                  : `${video.title}をサクッとプレビュー再生`
+                  : `${video.title}を60秒プレビュー再生`
               }
             >
               {isPreviewPlaying ? (
@@ -275,34 +317,36 @@ export const VideoCard: React.FC<VideoCardProps> = ({
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5 text-[#5E6AD2] fill-[#5E6AD2]" aria-hidden="true" />
-                  <span>60秒プレビュー</span>
+                  <span>プレビュー再生</span>
                 </>
               )}
             </button>
 
-            {isPreviewPlaying && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  prAudioEngine.unlock();
-                  onToggleMute();
-                }}
-                aria-label={isMuted ? '音声をオンにする' : '音声をミュートする'}
-                title={isMuted ? '音声オン' : 'ミュート'}
-                className={`inline-flex items-center justify-center w-8 h-8 rounded-md border transition-all duration-150 hover:scale-[1.03] active:scale-[0.96] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2] ${
-                  isMuted
-                    ? 'bg-[#0F1117]/85 border-[#2A2E3D] text-[#98A0B5] hover:text-white'
-                    : 'bg-[#0F1117]/90 border-[#5E6AD2] text-[#F1F3F9] shadow-[0_0_10px_rgba(94,106,210,0.35)]'
-                }`}
-              >
-                {isMuted ? (
-                  <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5 text-[#5E6AD2]" aria-hidden="true" />
-                )}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                prAudioEngine.unlock();
+                onToggleMute();
+              }}
+              aria-label={isMuted ? '音声をオンにする' : '音声をミュートする'}
+              title={isMuted ? '音声オン' : 'ミュート'}
+              className={`inline-flex items-center justify-center w-8 h-8 rounded-md border transition-all duration-150 hover:scale-[1.03] active:scale-[0.96] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2] ${
+                isPreviewPlaying
+                  ? 'opacity-100'
+                  : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100'
+              } ${
+                isMuted
+                  ? 'bg-[#0F1117]/85 border-[#2A2E3D] text-[#98A0B5] hover:text-white'
+                  : 'bg-[#0F1117]/90 border-[#5E6AD2] text-[#F1F3F9] shadow-[0_0_10px_rgba(94,106,210,0.35)]'
+              }`}
+            >
+              {isMuted ? (
+                <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-[#5E6AD2]" aria-hidden="true" />
+              )}
+            </button>
           </div>
 
           <button
@@ -312,7 +356,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
               prAudioEngine.unlock();
               onOpenTheater(video.id);
             }}
-            className="pointer-events-auto inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium bg-[#0F1117]/85 border border-[#2A2E3D] text-[#C9D0E0] hover:text-white hover:border-[#5E6AD2]/60 hover:scale-[1.03] active:scale-[0.96] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2]"
+            className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[#0F1117]/85 border border-[#2A2E3D] text-[#C9D0E0] hover:text-white hover:border-[#5E6AD2]/60 hover:scale-[1.03] active:scale-[0.96] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2]"
             aria-label={`${video.title}を拡大視聴`}
           >
             <Maximize2 className="w-3 h-3" aria-hidden="true" />
@@ -438,6 +482,21 @@ export const VideoCard: React.FC<VideoCardProps> = ({
             </button>
 
             <ShareMenuButton video={video} compact menuPlacement="top" />
+
+            {onReportVideo && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReportVideo(video);
+                }}
+                aria-label={`${video.title}を通報する`}
+                title="問題を通報"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--text-subtle)] hover:text-[#F06B7E] hover:bg-[#F06B7E]/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2]"
+              >
+                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </div>

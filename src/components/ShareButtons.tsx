@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ExternalLink, Link2, Share2 } from 'lucide-react';
 import { PRVideo } from '../types/video';
+import { trackEvent } from '../utils/analytics';
 import { buildShareUrls } from '../utils/videoUtils';
 
 interface ShareButtonsProps {
@@ -68,6 +69,11 @@ export const ShareMenuButton: React.FC<ShareButtonsProps> = ({
   };
 
   const handleSnsShare = (platformLabel: string) => {
+    trackEvent('video_share', {
+      videoId: video.id,
+      category: video.category,
+      properties: { platform: platformLabel, surface: compact ? 'card_menu' : 'spotlight_menu' },
+    });
     void copyTextToClipboard(urls.shareText, `${platformLabel}用にコピー完了`);
     setIsOpen(false);
   };
@@ -181,6 +187,11 @@ export const ShareMenuButton: React.FC<ShareButtonsProps> = ({
             type="button"
             role="menuitem"
             onClick={() => {
+              trackEvent('video_share', {
+                videoId: video.id,
+                category: video.category,
+                properties: { platform: 'copy_link', surface: compact ? 'card_menu' : 'spotlight_menu' },
+              });
               void copyTextToClipboard(urls.shareUrl, 'URLをコピーしました');
               setIsOpen(false);
             }}
@@ -202,7 +213,12 @@ export const InlineShareBar: React.FC<{ video: PRVideo }> = ({ video }) => {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://prone.jp';
   const urls = buildShareUrls(video, origin);
 
-  const handleCopy = async (text: string, label: string) => {
+  const handleCopy = async (text: string, label: string, platform: string) => {
+    trackEvent('video_share', {
+      videoId: video.id,
+      category: video.category,
+      properties: { platform, surface: 'spotlight_inline_bar' },
+    });
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -213,25 +229,44 @@ export const InlineShareBar: React.FC<{ video: PRVideo }> = ({ video }) => {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-2">
       <a
         href={urls.xUrl}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => void handleCopy(urls.shareText, 'X')}
+        onClick={() => void handleCopy(urls.shareText, 'X', 'x')}
         aria-label="Xでシェア"
         title="X（旧Twitter）でシェア"
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0F1117] border border-[#2A2E3D] text-white text-xs font-medium hover:border-[#5E6AD2] transition-colors whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F1117] border border-[#2A2E3D] text-white text-xs font-semibold hover:border-[#5E6AD2] hover:bg-[#1A1D29] transition-colors whitespace-nowrap"
       >
         <XBrandIcon className="w-3.5 h-3.5" />
-        <span>X</span>
+        <span>Xでシェア</span>
       </a>
+
+      <button
+        type="button"
+        onClick={() => void handleCopy(urls.shareUrl, 'リンク', 'copy_link')}
+        aria-label="視聴URLをコピー"
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5E6AD2]/14 border border-[#5E6AD2]/50 text-xs font-semibold text-[#5E6AD2] dark:text-[#A6B0FA] hover:bg-[#5E6AD2]/24 transition-colors cursor-pointer whitespace-nowrap"
+      >
+        {copiedLabel === 'リンク' ? (
+          <>
+            <Check className="w-3.5 h-3.5 text-[#4C9A7A]" aria-hidden="true" />
+            <span>コピー完了</span>
+          </>
+        ) : (
+          <>
+            <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>URLをコピー</span>
+          </>
+        )}
+      </button>
 
       <a
         href={urls.lineUrl}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => void handleCopy(urls.shareText, 'LINE')}
+        onClick={() => void handleCopy(urls.shareText, 'LINE', 'line')}
         aria-label="LINEで共有"
         title="LINEで共有"
         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#06C755]/14 border border-[#06C755]/45 text-[#06C755] text-xs font-medium hover:bg-[#06C755]/24 transition-colors whitespace-nowrap"
@@ -244,7 +279,7 @@ export const InlineShareBar: React.FC<{ video: PRVideo }> = ({ video }) => {
         href={urls.facebookUrl}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => void handleCopy(urls.shareText, 'Facebook')}
+        onClick={() => void handleCopy(urls.shareText, 'Facebook', 'facebook')}
         aria-label="Facebookでシェア"
         title="Facebookでシェア"
         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1877F2]/14 border border-[#1877F2]/45 text-[#1877F2] text-xs font-medium hover:bg-[#1877F2]/24 transition-colors whitespace-nowrap"
@@ -252,25 +287,6 @@ export const InlineShareBar: React.FC<{ video: PRVideo }> = ({ video }) => {
         <FacebookBrandIcon className="w-3.5 h-3.5" />
         <span>Facebook</span>
       </a>
-
-      <button
-        type="button"
-        onClick={() => void handleCopy(urls.shareUrl, 'リンク')}
-        aria-label="視聴リンクをコピー"
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
-      >
-        {copiedLabel === 'リンク' ? (
-          <>
-            <Check className="w-3.5 h-3.5 text-[#4C9A7A]" aria-hidden="true" />
-            <span>コピー完了</span>
-          </>
-        ) : (
-          <>
-            <Link2 className="w-3.5 h-3.5 text-[#5E6AD2]" aria-hidden="true" />
-            <span>リンクコピー</span>
-          </>
-        )}
-      </button>
 
       {copiedLabel && copiedLabel !== 'リンク' && (
         <span className="text-[11px] text-[#4C9A7A] font-medium">

@@ -20,6 +20,7 @@ interface SavedCollectionViewProps {
   onToggleLike: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
   onSelectHashtag: (tag: string) => void;
+  onReportVideo?: (video: PRVideo) => void;
   onBackToTimeline: () => void;
 }
 
@@ -39,6 +40,7 @@ export const SavedCollectionView: React.FC<SavedCollectionViewProps> = ({
   onToggleLike,
   onToggleBookmark,
   onSelectHashtag,
+  onReportVideo,
   onBackToTimeline,
 }) => {
   const [groupMode, setGroupMode] = useState<'grouped' | 'flat'>('grouped');
@@ -181,6 +183,7 @@ export const SavedCollectionView: React.FC<SavedCollectionViewProps> = ({
                     onToggleLike={onToggleLike}
                     onToggleBookmark={onToggleBookmark}
                     onSelectHashtag={onSelectHashtag}
+                    onReportVideo={onReportVideo}
                   />
                 ))}
               </div>
@@ -204,6 +207,7 @@ export const SavedCollectionView: React.FC<SavedCollectionViewProps> = ({
               onToggleLike={onToggleLike}
               onToggleBookmark={onToggleBookmark}
               onSelectHashtag={onSelectHashtag}
+              onReportVideo={onReportVideo}
             />
           ))}
         </div>

@@ -8,6 +8,7 @@ import {
   VideoCaption,
   VideoCategoryId,
 } from '../types/video';
+import { isVideoListingActive, resolveVideoMonetization } from './monetizationUtils';
 
 export const MAX_PR_DURATION_SEC = 60;
 export const MIN_PR_DURATION_SEC = 30;
@@ -136,8 +137,12 @@ export function filterVideos(
   { category, query, onlyBookmarked = false, sortBy = 'latest' }: FilterVideosOptions
 ): PRVideo[] {
   const normalizedQuery = query.trim().toLowerCase();
+  const nowTs = Date.now();
 
   const filtered = videos.filter((video) => {
+    if (!isVideoListingActive(video, nowTs)) {
+      return false;
+    }
     if (category !== 'all' && video.category !== category) {
       return false;
     }
@@ -165,6 +170,12 @@ export function filterVideos(
   return [...filtered].sort((a, b) => {
     if (sortBy === 'popular') {
       return b.views - a.views;
+    }
+    const priorityDiff =
+      resolveVideoMonetization(b, nowTs).priorityScore -
+      resolveVideoMonetization(a, nowTs).priorityScore;
+    if (priorityDiff !== 0) {
+      return priorityDiff;
     }
     return b.createdAtTs - a.createdAtTs;
   });

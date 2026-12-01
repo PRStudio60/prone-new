@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Search, ShieldAlert, TrendingUp, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Maximize2,
+  Pause,
+  Play,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { CategorySidebar } from './components/CategorySidebar';
 import { ModerationCenterModal } from './components/ModerationCenterModal';
+import { SponsoredFeedSlot } from './components/MonetizationSlots';
 import { PostVideoModal } from './components/PostVideoModal';
+import { ReportReason, ReportVideoModal } from './components/ReportVideoModal';
 import { SavedCollectionView } from './components/SavedCollectionView';
 import { SettingsModal } from './components/SettingsModal';
 import { SpotlightPlayerModal } from './components/SpotlightPlayerModal';
@@ -19,12 +30,14 @@ import {
 } from './types/moderation';
 import { DEFAULT_USER_SETTINGS, UserSettings } from './types/settings';
 import { CategoryId, NewVideoInput, PRVideo, TrendingPeriod, ViewMode } from './types/video';
+import { trackEvent } from './utils/analytics';
 import {
   DEFAULT_MODERATION_POLICY,
   mergePolicyConfig,
   recordSubmissionAttempt,
   recordViolationAttempt,
 } from './utils/moderationRules';
+import { extractSponsoredVideos } from './utils/monetizationUtils';
 import { runContentModerationCheck } from './utils/moderationService';
 import { prAudioEngine } from './utils/prAudioEngine';
 import {
@@ -32,6 +45,7 @@ import {
   computeTrendingRankings,
   extractTrendingHashtags,
   filterVideos,
+  formatTimer,
   getCategoryMeta,
   parseHashtags,
 } from './utils/videoUtils';
@@ -156,6 +170,7 @@ export default function App() {
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isModerationModalOpen, setIsModerationModalOpen] = useState(false);
+  const [reportingVideo, setReportingVideo] = useState<PRVideo | null>(null);
 
   const [settings, setSettings] = useState<UserSettings>(loadInitialSettings);
   const [isMuted, setIsMuted] = useState<boolean>(() => loadInitialSettings().defaultMuted);
@@ -313,18 +328,42 @@ export default function App() {
     [publicVideos]
   );
 
+  const sponsoredSlotVideos = useMemo(
+    () => extractSponsoredVideos(publicVideos, 2),
+    [publicVideos]
+  );
+
   const activeTheaterVideo = useMemo(
     () => publicVideos.find((v) => v.id === theaterVideoId) ?? null,
     [publicVideos, theaterVideoId]
   );
+
+  // Debounced search query tracking
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+    const timer = window.setTimeout(() => {
+      trackEvent('search_query', {
+        category: selectedCategory,
+        viewMode,
+        properties: {
+          queryLength: trimmed.length,
+          isHashtag: trimmed.startsWith('#'),
+        },
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, selectedCategory, viewMode]);
 
   const handleTogglePreview = useCallback((videoId: string) => {
     prAudioEngine.unlock();
     setPreviewPlayingId((prev) => {
       if (prev === videoId) {
         prAudioEngine.stopAll();
+        trackEvent('video_preview_stop', { videoId });
         return null;
       }
+      trackEvent('video_preview_start', { videoId });
       return videoId;
     });
   }, []);
@@ -333,6 +372,7 @@ export default function App() {
     prAudioEngine.unlock();
     setPreviewPlayingId(null);
     setTheaterVideoId(videoId);
+    trackEvent('video_theater_open', { videoId });
     setVideos((prev) =>
       prev.map((v) => (v.id === videoId ? { ...v, views: v.views + 1 } : v))
     );
@@ -343,6 +383,11 @@ export default function App() {
       prev.map((v) => {
         if (v.id !== videoId) return v;
         const nextLiked = !v.liked;
+        trackEvent('video_like_toggle', {
+          videoId,
+          category: v.category,
+          properties: { liked: nextLiked },
+        });
         return {
           ...v,
           liked: nextLiked,
@@ -354,14 +399,27 @@ export default function App() {
 
   const handleToggleBookmark = useCallback((videoId: string) => {
     setVideos((prev) =>
-      prev.map((v) =>
-        v.id === videoId ? { ...v, bookmarked: !v.bookmarked } : v
-      )
+      prev.map((v) => {
+        if (v.id !== videoId) return v;
+        const nextBookmarked = !v.bookmarked;
+        trackEvent('video_bookmark_toggle', {
+          videoId,
+          category: v.category,
+          properties: { bookmarked: nextBookmarked },
+        });
+        return { ...v, bookmarked: nextBookmarked };
+      })
     );
   }, []);
 
   const handleSelectHashtag = useCallback((tag: string) => {
+    trackEvent('hashtag_select', { properties: { tag } });
     setSearchQuery((prev) => (prev.trim().toLowerCase() === tag.toLowerCase() ? '' : tag));
+  }, []);
+
+  const handleOpenReportModal = useCallback((video: PRVideo) => {
+    trackEvent('video_report_open', { videoId: video.id, category: video.category });
+    setReportingVideo(video);
   }, []);
 
   const handleUpdateSettings = useCallback((next: UserSettings) => {
@@ -438,6 +496,7 @@ export default function App() {
       hashtags: hashtags.length > 0 ? hashtags : ['#PROne', '#60秒PR'],
       thumbnailUrl: input.thumbnailUrl,
       videoUrl: input.videoUrl,
+      slides: input.slides && input.slides.length > 0 ? input.slides : undefined,
       captions:
         input.captions && input.captions.length > 0
           ? input.captions
@@ -457,7 +516,20 @@ export default function App() {
       moderationRiskLevel: modResult?.riskLevel ?? 'low',
       moderationReason: modResult?.reason,
       moderationCategories: modResult?.categories,
+      monetization: input.monetization,
     };
+
+    trackEvent('video_post_submit', {
+      videoId: newId,
+      category: input.category,
+      properties: {
+        durationSec: input.durationSec,
+        hasSlideshow: Boolean(input.slides && input.slides.length > 0),
+        hasCta: Boolean(input.monetization?.cta?.url),
+        planTier: input.monetization?.planTier ?? 'free',
+        moderationAction: modResult?.action ?? 'approved',
+      },
+    });
 
     setVideos((prev) => [created, ...prev]);
 
@@ -548,13 +620,50 @@ export default function App() {
     [videos, theaterVideoId, previewPlayingId, appendModerationLog]
   );
 
-  const handleReportVideo = useCallback(
-    async (videoId: string) => {
+  const handleSubmitReport = useCallback(
+    async ({
+      videoId,
+      reason,
+      note,
+    }: {
+      videoId: string;
+      reason: ReportReason;
+      note: string;
+    }) => {
       const target = videos.find((v) => v.id === videoId);
       if (!target) return;
 
-      setTheaterVideoId(null);
-      setPreviewPlayingId(null);
+      trackEvent('video_report_submit', {
+        videoId: target.id,
+        category: target.category,
+        properties: { reason, isSample: Boolean(target.isSample) },
+      });
+
+      const noteDetail = note ? ` / 詳細: ${note}` : '';
+
+      if (target.isSample) {
+        appendModerationLog({
+          targetVideoId: target.id,
+          title: target.title,
+          creatorName: target.creatorName,
+          riskLevel: 'low',
+          score: 10,
+          categories: ['safe'],
+          action: 'approved',
+          reason: `ユーザー通報を記録（理由: ${reason}${noteDetail}）。サンプル動画のため表示は維持しています。`,
+          source: 'manual_admin',
+          fallbackUsed: false,
+          timestamp: Date.now(),
+        });
+        setModerationFeedback({
+          tone: 'info',
+          message: `ご報告（「${reason}」）を受け付け、モデレーションログに記録しました。`,
+        });
+        return;
+      }
+
+      if (theaterVideoId === videoId) setTheaterVideoId(null);
+      if (previewPlayingId === videoId) setPreviewPlayingId(null);
 
       const recheck = await runContentModerationCheck(
         {
@@ -580,7 +689,7 @@ export default function App() {
           score: recheck.score,
           categories: recheck.categories,
           action: 'deleted',
-          reason: `通報に伴う再審査で高リスクと判定されたため自動削除しました（${recheck.reason}）。`,
+          reason: `通報（理由: ${reason}${noteDetail}）に伴う再審査で高リスクと判定されたため自動削除しました（${recheck.reason}）。`,
           source: recheck.source,
           fallbackUsed: recheck.fallbackUsed,
           timestamp: Date.now(),
@@ -600,7 +709,7 @@ export default function App() {
                 moderationStatus: 'pending_review',
                 moderationRiskLevel: 'medium',
                 moderationScore: Math.max(recheck.score, 45),
-                moderationReason: `ユーザー通報により一般公開を一時停止し審査待ちへ移動しました（${recheck.reason}）。`,
+                moderationReason: `ユーザー通報（理由: ${reason}${noteDetail}）により一般公開を一時停止し審査待ちへ移動しました。`,
                 moderationCategories: recheck.categories,
               }
             : v
@@ -614,17 +723,17 @@ export default function App() {
         score: Math.max(recheck.score, 45),
         categories: recheck.categories,
         action: 'pending_review',
-        reason: `ユーザー通報により一般公開を一時非表示にし、要審査キューへ移動しました。`,
+        reason: `ユーザー通報（理由: ${reason}${noteDetail}）により一般公開を一時非表示にし、要審査キューへ移動しました。`,
         source: 'manual_admin',
         fallbackUsed: recheck.fallbackUsed,
         timestamp: Date.now(),
       });
       setModerationFeedback({
         tone: 'warning',
-        message: `「${target.title}」の通報を受け付け、一般タイムラインから一時非表示にしました（安全管理センターで確認可能）。`,
+        message: `「${target.title}」の通報（「${reason}」）を受け付け、一般タイムラインから一時非表示にしました（安全管理センターで確認可能）。`,
       });
     },
-    [videos, moderationPolicy, appendModerationLog]
+    [videos, moderationPolicy, theaterVideoId, previewPlayingId, appendModerationLog]
   );
 
   const activeCategoryMeta = getCategoryMeta(selectedCategory);
@@ -634,6 +743,7 @@ export default function App() {
       <TopBar
         viewMode={viewMode}
         onChangeViewMode={(mode) => {
+          trackEvent('view_mode_change', { viewMode: mode, category: selectedCategory });
           setViewMode(mode);
           setPreviewPlayingId(null);
           prAudioEngine.stopAll();
@@ -649,6 +759,7 @@ export default function App() {
         <CategorySidebar
           selectedCategory={selectedCategory}
           onSelectCategory={(cat) => {
+            trackEvent('category_select', { category: cat, viewMode });
             setSelectedCategory(cat);
             setPreviewPlayingId(null);
             prAudioEngine.stopAll();
@@ -774,6 +885,7 @@ export default function App() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => {
+                      trackEvent('category_select', { category: cat.id, viewMode });
                       setSelectedCategory(cat.id);
                       setPreviewPlayingId(null);
                       prAudioEngine.stopAll();
@@ -791,38 +903,118 @@ export default function App() {
             </div>
           )}
 
-          {/* Timeline <-> Trending Quick Switch Strip */}
+          {/* 今週の注目PR Pickup Showcase */}
           {viewMode === 'timeline' && weeklyTopHighlight && !searchQuery.trim() && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <TrendingUp className="w-4 h-4 text-[#5E6AD2] shrink-0" aria-hidden="true" />
-                <span className="text-xs font-medium text-[var(--text-secondary)] shrink-0">
-                  週間トレンド1位:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleOpenTheater(weeklyTopHighlight.video.id)}
-                  className="text-xs font-medium text-[var(--text-primary)] hover:text-[#5E6AD2] truncate cursor-pointer transition-colors"
-                >
-                  {weeklyTopHighlight.video.title}
-                </button>
-                <span className="hidden sm:inline text-xs font-mono tabular-nums text-[#5E6AD2] shrink-0">
-                  {weeklyTopHighlight.growthLabel}
-                </span>
-              </div>
-
+            <section
+              aria-label="今週の注目PR"
+              className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-4"
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setTrendingPeriod('weekly');
-                  setViewMode('trending');
-                }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#5E6AD2] hover:opacity-80 whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => handleOpenTheater(weeklyTopHighlight.video.id)}
+                className="relative w-full sm:w-44 aspect-video rounded-lg overflow-hidden border border-[var(--border-hairline)] bg-[#0F1117] shrink-0 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2]"
+                aria-label={`今週の注目PR「${weeklyTopHighlight.video.title}」を拡大視聴`}
               >
-                <span>ランキングを見る</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <img
+                  src={weeklyTopHighlight.video.thumbnailUrl}
+                  alt={weeklyTopHighlight.video.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-t from-[#0F1117]/80 via-transparent to-[#0F1117]/30 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#5E6AD2] text-white text-[10px] font-semibold">
+                  <Sparkles className="w-3 h-3" aria-hidden="true" />
+                  今週の注目PR
+                </span>
+                <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-[#0F1117]/85 text-[10px] font-mono tabular-nums text-[#F1F3F9]">
+                  {formatTimer(weeklyTopHighlight.video.durationSec)}
+                </span>
               </button>
-            </div>
+
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#5E6AD2]">
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    今週の注目PR
+                  </span>
+                  <span className="font-mono tabular-nums text-[#5E6AD2] font-medium">
+                    {weeklyTopHighlight.growthLabel}
+                  </span>
+                  <span className="text-[var(--text-subtle)]">
+                    · {getCategoryMeta(weeklyTopHighlight.video.category).label}
+                  </span>
+                  {weeklyTopHighlight.video.isSample && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#D97706]/15 border border-[#D97706]/40 text-[#D97706] text-[10px] font-mono font-semibold">
+                      SAMPLE
+                    </span>
+                  )}
+                </div>
+
+                <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--text-primary)] leading-snug line-clamp-1">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenTheater(weeklyTopHighlight.video.id)}
+                    className="text-left hover:text-[#5E6AD2] transition-colors cursor-pointer"
+                  >
+                    {weeklyTopHighlight.video.title}
+                  </button>
+                </h2>
+
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
+                  {weeklyTopHighlight.video.summary}
+                </p>
+
+                <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePreview(weeklyTopHighlight.video.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        previewPlayingId === weeklyTopHighlight.video.id
+                          ? 'bg-[#5E6AD2] border-[#5E6AD2] text-white'
+                          : 'bg-[var(--bg-input)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[#5E6AD2] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {previewPlayingId === weeklyTopHighlight.video.id ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>プレビュー停止</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5 text-[#5E6AD2] fill-[#5E6AD2]" aria-hidden="true" />
+                          <span>60秒プレビュー</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenTheater(weeklyTopHighlight.video.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#5E6AD2]/12 border border-[#5E6AD2]/40 text-xs font-medium text-[#5E6AD2] dark:text-[#A6B0FA] hover:bg-[#5E6AD2]/20 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                      <span>拡大視聴</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTrendingPeriod('weekly');
+                      setViewMode('trending');
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#5E6AD2] hover:opacity-80 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>ランキングを見る</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </section>
           )}
 
           {/* Dedicated Trending Ranking Section in Popular/Trending Tab */}
@@ -831,6 +1023,17 @@ export default function App() {
               rankings={rankedVideos}
               period={trendingPeriod}
               onChangePeriod={setTrendingPeriod}
+              onOpenTheater={handleOpenTheater}
+              onTogglePreview={handleTogglePreview}
+              previewPlayingId={previewPlayingId}
+            />
+          )}
+
+          {/* Future Sponsored / Boosted Feed Slot (renders null unless active sponsored items exist) */}
+          {viewMode !== 'saved' && !searchQuery.trim() && (
+            <SponsoredFeedSlot
+              sponsoredVideos={sponsoredSlotVideos}
+              placement={viewMode === 'trending' ? 'trending' : 'timeline'}
               onOpenTheater={handleOpenTheater}
               onTogglePreview={handleTogglePreview}
               previewPlayingId={previewPlayingId}
@@ -876,6 +1079,7 @@ export default function App() {
               onToggleLike={handleToggleLike}
               onToggleBookmark={handleToggleBookmark}
               onSelectHashtag={handleSelectHashtag}
+              onReportVideo={handleOpenReportModal}
               onBackToTimeline={() => {
                 setSelectedCategory('all');
                 setSearchQuery('');
@@ -902,6 +1106,7 @@ export default function App() {
                   onToggleLike={handleToggleLike}
                   onToggleBookmark={handleToggleBookmark}
                   onSelectHashtag={handleSelectHashtag}
+                  onReportVideo={handleOpenReportModal}
                 />
               ))}
             </section>
@@ -954,7 +1159,13 @@ export default function App() {
         onToggleLike={handleToggleLike}
         onToggleBookmark={handleToggleBookmark}
         onSelectHashtag={handleSelectHashtag}
-        onReportVideo={handleReportVideo}
+        onReportVideo={handleOpenReportModal}
+      />
+
+      <ReportVideoModal
+        video={reportingVideo}
+        onClose={() => setReportingVideo(null)}
+        onSubmitReport={handleSubmitReport}
       />
 
       <PostVideoModal

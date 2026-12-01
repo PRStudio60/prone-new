@@ -103,13 +103,13 @@ describe('Category & search filtering', () => {
   });
 
   it('filters by hashtag, title, and creator name', () => {
-    const byHashtag = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '#クレープ屋' });
-    expect(byHashtag.some((v) => v.hashtags.includes('#クレープ屋'))).toBe(true);
+    const byHashtag = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '#地方創生' });
+    expect(byHashtag.some((v) => v.hashtags.includes('#地方創生'))).toBe(true);
 
-    const byCreator = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '杉並区' });
+    const byCreator = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '文京区' });
     expect(byCreator.length).toBeGreaterThan(0);
 
-    const bySchool = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '吹奏楽部' });
+    const bySchool = filterVideos(INITIAL_VIDEOS, { category: 'all', query: 'ロボティクス部' });
     expect(bySchool.length).toBeGreaterThan(0);
   });
 

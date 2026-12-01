@@ -2,9 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
+  Film,
   Image as ImageIcon,
+  Images,
+  Lightbulb,
   Loader2,
   ShieldCheck,
+  Smartphone,
+  Trash2,
   Upload,
   Wand2,
   X,
@@ -15,12 +20,19 @@ import {
   ModerationPolicyConfig,
   ModerationResult,
 } from '../types/moderation';
-import { NewVideoInput, VideoCaption, VideoCategoryId } from '../types/video';
+import {
+  NewVideoInput,
+  SlideshowSlide,
+  VideoCaption,
+  VideoCategoryId,
+  VideoMonetizationMeta,
+} from '../types/video';
 import {
   MODERATION_CATEGORY_LABELS,
   evaluateAbuseRateLimit,
   validateVideoUploadFile,
 } from '../utils/moderationRules';
+import { sanitizeExternalUrl } from '../utils/monetizationUtils';
 import { runContentModerationCheck } from '../utils/moderationService';
 import {
   extractVideoFrames,
@@ -37,6 +49,7 @@ import {
   isValidPrDuration,
   parseHashtags,
 } from '../utils/videoUtils';
+import { PostPublishOptionsSlot } from './MonetizationSlots';
 
 interface PostVideoModalProps {
   isOpen: boolean;
@@ -54,6 +67,8 @@ interface PostVideoModalProps {
   }) => void;
 }
 
+type MediaMode = 'video' | 'slideshow';
+
 export const PostVideoModal: React.FC<PostVideoModalProps> = ({
   isOpen,
   onClose,
@@ -70,11 +85,17 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
   const [creatorRole, setCreatorRole] = useState('');
   const [hashtagsInput, setHashtagsInput] = useState('#PR動画 #60秒ピッチ');
   const [audioTranscript, setAudioTranscript] = useState('');
+
+  const [mediaMode, setMediaMode] = useState<MediaMode>('video');
   const [videoUrl, setVideoUrl] = useState<string | undefined>(undefined);
   const [videoMeta, setVideoMeta] = useState<{ size: number; type: string } | null>(null);
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [customThumbnailDataUrl, setCustomThumbnailDataUrl] = useState<string | undefined>(undefined);
   const [customThumbName, setCustomThumbName] = useState<string>('');
+
+  const [slides, setSlides] = useState<SlideshowSlide[]>([]);
+  const [slideshowReadyNotice, setSlideshowReadyNotice] = useState<string>('');
+
   const [durationNotice, setDurationNotice] = useState<string>('');
   const [generatedCaptions, setGeneratedCaptions] = useState<VideoCaption[] | null>(null);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
@@ -82,9 +103,14 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
   const [moderationStepLabel, setModerationStepLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [blockedResult, setBlockedResult] = useState<ModerationResult | null>(null);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [monetization, setMonetization] = useState<VideoMonetizationMeta>({
+    planTier: 'free',
+    disclosureType: 'none',
+    tippingEnabled: false,
+  });
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
-  // Live countdown refresh if user is in temporary cooldown or rate-limit window
   useEffect(() => {
     if (!isOpen) return;
     setNowTick(Date.now());
@@ -162,6 +188,81 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
     }
   };
 
+  const handleAddSlideshowPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const remainingSlots = Math.max(0, 6 - slides.length);
+    const files = Array.from(fileList).slice(0, remainingSlots);
+    const added: SlideshowSlide[] = [];
+
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        setErrorMsg('スライド写真は JPEG / PNG / WebP 形式を選択してください。');
+        continue;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setErrorMsg('各写真は 5MB 以内にしてください。');
+        continue;
+      }
+      const compressed = await readImageFileAsCompressedDataUrl(file);
+      if (compressed) {
+        const idx = slides.length + added.length + 1;
+        const defaultCaption =
+          idx === 1
+            ? title.trim() || '導入：PRのポイントをひとことでご紹介'
+            : idx === 2
+              ? '本編：特徴・こだわり・現場のリアル'
+              : '案内：詳細・お問い合わせはこちら';
+        added.push({
+          imageUrl: compressed,
+          caption: defaultCaption,
+        });
+      }
+    }
+
+    if (added.length > 0) {
+      const nextSlides = [...slides, ...added];
+      setSlides(nextSlides);
+      setErrorMsg('');
+      setSlideshowReadyNotice('');
+    }
+    e.target.value = '';
+  };
+
+  const handleBuildSlideshow = () => {
+    if (slides.length < 2) {
+      setErrorMsg('簡易スライドショーの作成には2枚以上の写真を選択してください。');
+      return;
+    }
+    const safeDur = clampDurationSeconds(durationSec);
+    const step = safeDur / slides.length;
+    const autoCaptions: VideoCaption[] = slides.map((slide, idx) => {
+      const timeSec = Math.floor(idx * step);
+      return {
+        timeSec,
+        text: `${formatTimer(timeSec)} — ${slide.caption.trim() || `スライド ${idx + 1}`}`,
+      };
+    });
+
+    setGeneratedCaptions(autoCaptions);
+    setCustomThumbnailDataUrl(slides[0].imageUrl);
+    if (!summary.trim()) {
+      setSummary(
+        slides
+          .map((s) => s.caption.trim())
+          .filter(Boolean)
+          .slice(0, 3)
+          .join(' / ')
+          .slice(0, 220)
+      );
+    }
+    setSlideshowReadyNotice(
+      `${slides.length}枚の写真とテキストから${safeDur}秒の簡易スライドショー動画を構成しました（投稿時にそのまま再生されます）。`
+    );
+  };
+
   const handleGenerateAiCaption = () => {
     setErrorMsg('');
     setBlockedResult(null);
@@ -207,6 +308,19 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
       setErrorMsg('投稿者名または団体名を入力してください。');
       return;
     }
+    if (mediaMode === 'slideshow' && slides.length < 2) {
+      setErrorMsg('スライドショーモードでは2枚以上の写真を追加してください。');
+      return;
+    }
+    const rawCtaUrl = monetization.cta?.url?.trim() ?? '';
+    if (rawCtaUrl && !sanitizeExternalUrl(rawCtaUrl)) {
+      setErrorMsg('公開オプションの詳細リンクURLは http:// または https:// から始まる有効なURLを入力してください。');
+      return;
+    }
+    if (!agreedToTerms) {
+      setErrorMsg('投稿前に「著作権・肖像権および法令遵守」の同意チェックボックスにチェックを入れてください。');
+      return;
+    }
 
     setErrorMsg('');
     setBlockedResult(null);
@@ -214,14 +328,17 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
 
     try {
       let extractedFrames: string[] = [];
-      if (videoUrl) {
+      if (mediaMode === 'video' && videoUrl) {
         setModerationStepLabel('動画フレームを抽出・検査中...');
         extractedFrames = await extractVideoFrames(videoUrl, 3);
+      } else if (mediaMode === 'slideshow' && slides.length > 0) {
+        setModerationStepLabel(`スライド写真（${slides.length}枚）を安全審査中...`);
+        extractedFrames = slides.slice(0, 3).map((s) => s.imageUrl);
       } else {
         setModerationStepLabel('テキスト・安全基準を審査中...');
       }
 
-      if (extractedFrames.length > 0) {
+      if (mediaMode === 'video' && extractedFrames.length > 0) {
         setModerationStepLabel(
           `映像フレーム（${extractedFrames.length}枚）・テキストを安全審査中...`
         );
@@ -230,9 +347,23 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
       const finalSummary =
         summary.trim() ||
         '60秒で要点を伝えるPR動画です。詳細やお問い合わせはプロフィールからご覧ください。';
-      const captionsText = (generatedCaptions ?? [])
-        .map((c) => c.text)
-        .join(' ');
+
+      const safeDur = clampDurationSeconds(durationSec);
+      const effectiveSlides = mediaMode === 'slideshow' ? slides : undefined;
+      const effectiveCaptions =
+        generatedCaptions && generatedCaptions.length > 0
+          ? generatedCaptions
+          : effectiveSlides
+            ? effectiveSlides.map((s, idx) => {
+                const sec = Math.floor((idx * safeDur) / effectiveSlides.length);
+                return {
+                  timeSec: sec,
+                  text: `${formatTimer(sec)} — ${s.caption.trim() || title.trim()}`,
+                };
+              })
+            : undefined;
+
+      const captionsText = (effectiveCaptions ?? []).map((c) => c.text).join(' ');
       const pendingTargetId = `prone-user-${Date.now()}`;
 
       const result = await runContentModerationCheck(
@@ -243,11 +374,17 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
           creatorRole: creatorRole.trim() || 'クリエイター',
           hashtags: parsedTags,
           captionsText,
-          audioTranscript: audioTranscript.trim(),
-          durationSec: clampDurationSeconds(durationSec),
-          fileSizeBytes: videoMeta?.size,
-          fileMimeType: videoMeta?.type,
-          thumbnailDataUrl: customThumbnailDataUrl,
+          audioTranscript: [
+            audioTranscript.trim(),
+            ...(effectiveSlides ?? []).map((s) => s.caption),
+          ]
+            .filter(Boolean)
+            .join(' '),
+          durationSec: safeDur,
+          fileSizeBytes: mediaMode === 'video' ? videoMeta?.size : undefined,
+          fileMimeType: mediaMode === 'video' ? videoMeta?.type : undefined,
+          thumbnailDataUrl:
+            customThumbnailDataUrl || (effectiveSlides?.[0]?.imageUrl ?? undefined),
           extractedFrames,
         },
         moderationPolicy
@@ -270,19 +407,39 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
         return;
       }
 
+      const validatedCtaUrl = sanitizeExternalUrl(monetization.cta?.url);
+      const normalizedMonetization: VideoMonetizationMeta = {
+        planTier: monetization.planTier ?? 'free',
+        disclosureType: monetization.disclosureType ?? 'none',
+        isSponsored: monetization.isSponsored,
+        isBoosted: monetization.isBoosted,
+        tippingEnabled: Boolean(monetization.tippingEnabled),
+        cta: validatedCtaUrl
+          ? {
+              label: monetization.cta?.label?.trim() || '詳細・公式サイトを見る',
+              url: validatedCtaUrl,
+            }
+          : undefined,
+      };
+
       onSubmit({
         title: title.trim(),
         summary: finalSummary,
         category,
-        durationSec: clampDurationSeconds(durationSec),
+        durationSec: safeDur,
         creatorName: creatorName.trim(),
         creatorRole: creatorRole.trim() || 'クリエイター',
         hashtagsInput,
-        thumbnailUrl: customThumbnailDataUrl || CATEGORY_THUMBNAILS[category],
-        videoUrl,
-        captions: generatedCaptions ?? undefined,
+        thumbnailUrl:
+          customThumbnailDataUrl ||
+          effectiveSlides?.[0]?.imageUrl ||
+          CATEGORY_THUMBNAILS[category],
+        videoUrl: mediaMode === 'video' ? videoUrl : undefined,
+        slides: effectiveSlides,
+        captions: effectiveCaptions,
         audioTranscript: audioTranscript.trim() || undefined,
         moderationResult: result,
+        monetization: normalizedMonetization,
       });
 
       setTitle('');
@@ -292,15 +449,24 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
       setHashtagsInput('#PR動画 #60秒ピッチ');
       setAudioTranscript('');
       setDurationSec(60);
+      setMediaMode('video');
       setVideoUrl(undefined);
       setVideoMeta(null);
       setUploadedFileName('');
       setCustomThumbnailDataUrl(undefined);
       setCustomThumbName('');
+      setSlides([]);
+      setSlideshowReadyNotice('');
       setDurationNotice('');
       setGeneratedCaptions(null);
       setErrorMsg('');
       setBlockedResult(null);
+      setAgreedToTerms(false);
+      setMonetization({
+        planTier: 'free',
+        disclosureType: 'none',
+        tippingEnabled: false,
+      });
       setIsModerating(false);
       setModerationStepLabel('');
       onClose();
@@ -322,7 +488,7 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
       }}
     >
       <div
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6 space-y-5"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--border-hairline)]">
@@ -331,7 +497,7 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
               60秒PR動画を投稿する
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              すべての動画は30秒（00:30）〜60秒（01:00）の範囲かつ安全審査のうえで公開されます。
+              30秒（00:30）〜60秒（01:00）の動画ファイル、または複数枚の写真から作成できます。
             </p>
           </div>
           <button
@@ -343,6 +509,34 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Shooting & 60s Structure Guide */}
+        <div className="rounded-xl bg-[#5E6AD2]/8 border border-[#5E6AD2]/25 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#5E6AD2] text-white text-[11px] font-medium">
+              <Smartphone className="w-3 h-3" aria-hidden="true" />
+              <span>スマホ一発撮りでもOK！</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-primary)]">
+              <Lightbulb className="w-3.5 h-3.5 text-[#5E6AD2]" aria-hidden="true" />
+              <span>伝わりやすい1分構成のヒント</span>
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+            <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-2">
+              <p className="font-mono font-semibold text-[#5E6AD2]">0:00〜0:15 導入</p>
+              <p className="text-[var(--text-muted)] mt-0.5">誰のどんな課題・魅力か結論から伝える</p>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-2">
+              <p className="font-mono font-semibold text-[#5E6AD2]">0:15〜0:45 本編</p>
+              <p className="text-[var(--text-muted)] mt-0.5">現場の様子・商品や活動のリアルを見せる</p>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-2">
+              <p className="font-mono font-semibold text-[#5E6AD2]">0:45〜1:00 案内</p>
+              <p className="text-[var(--text-muted)] mt-0.5">次のアクション（見学・予約・詳細検索）を案内</p>
+            </div>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -471,9 +665,52 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
             </div>
           </div>
 
-          {/* 30-60 Second Timer Duration Control & Video/Thumbnail Upload */}
-          <div className="space-y-2">
+          {/* Media Creation Mode Switcher: Upload Video vs Photo Slideshow */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                動画ソースの作成方法
+              </span>
+              <div
+                role="tablist"
+                aria-label="動画ソースの作成方法"
+                className="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaMode === 'video'}
+                  disabled={isModerating}
+                  onClick={() => setMediaMode('video')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    mediaMode === 'video'
+                      ? 'bg-[#5E6AD2] text-white'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Film className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>動画ファイル</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaMode === 'slideshow'}
+                  disabled={isModerating}
+                  onClick={() => setMediaMode('slideshow')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    mediaMode === 'slideshow'
+                      ? 'bg-[#5E6AD2] text-white'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Images className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>写真から簡易スライドショー作成</span>
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Duration 30-60s */}
               <div
                 className={`p-3.5 rounded-lg bg-[var(--bg-input)] border space-y-2 transition-colors ${
                   isDurationInvalid ? 'border-[#F06B7E]/70' : 'border-[var(--border-hairline)]'
@@ -516,45 +753,133 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] flex flex-col justify-between gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[var(--text-secondary)]">
-                    動画・サムネイル（任意）
-                  </span>
-                  <span className="text-[10px] font-mono text-[var(--text-subtle)]">
-                    上限 {moderationPolicy.maxFileSizeMb}MB
-                  </span>
+              {/* Media Upload Box (Video or Slideshow Photo Picker) */}
+              {mediaMode === 'video' ? (
+                <div className="p-3.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--text-secondary)]">
+                      動画・サムネイル（任意）
+                    </span>
+                    <span className="text-[10px] font-mono text-[var(--text-subtle)]">
+                      MP4 / WebM / MOV · {moderationPolicy.maxFileSizeMb}MB以下
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[#5E6AD2] text-xs text-[var(--text-primary)] cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5 text-[#5E6AD2]" />
+                      <span className="truncate max-w-[180px]">
+                        {uploadedFileName || '動画ファイルを選択'}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".mp4,.webm,.mov,video/mp4,video/webm,video/quicktime"
+                        disabled={isModerating}
+                        onChange={handleFileChange}
+                        className="hidden"
+                      />
+                    </label>
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[#5E6AD2] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors">
+                      <ImageIcon className="w-3 h-3 text-[#5E6AD2]" />
+                      <span className="truncate max-w-[180px]">
+                        {customThumbName || 'カスタムサムネイル画像（任意）'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={isModerating}
+                        onChange={handleThumbnailChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[#5E6AD2] text-xs text-[var(--text-primary)] cursor-pointer transition-colors">
-                    <Upload className="w-3.5 h-3.5 text-[#5E6AD2]" />
-                    <span className="truncate max-w-[180px]">
-                      {uploadedFileName || 'MP4 / WebM / MOVを選択'}
+              ) : (
+                <div className="p-3.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--text-secondary)]">
+                      スライド写真（2〜6枚）
                     </span>
+                    <span className="text-[10px] font-mono text-[var(--text-subtle)]">
+                      JPEG / PNG / WebP
+                    </span>
+                  </div>
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[var(--bg-surface)] border border-dashed border-[#5E6AD2]/60 hover:border-[#5E6AD2] text-xs font-medium text-[var(--text-primary)] cursor-pointer transition-colors">
+                    <Images className="w-3.5 h-3.5 text-[#5E6AD2]" />
+                    <span>写真を追加（現在 {slides.length}/6 枚）</span>
                     <input
                       type="file"
-                      accept=".mp4,.webm,.mov,video/mp4,video/webm,video/quicktime"
-                      disabled={isModerating}
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
-                  </label>
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[#5E6AD2] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors">
-                    <ImageIcon className="w-3 h-3 text-[#5E6AD2]" />
-                    <span className="truncate max-w-[180px]">
-                      {customThumbName || 'カスタムサムネイル画像（任意）'}
-                    </span>
-                    <input
-                      type="file"
+                      multiple
                       accept="image/jpeg,image/png,image/webp"
-                      disabled={isModerating}
-                      onChange={handleThumbnailChange}
+                      disabled={isModerating || slides.length >= 6}
+                      onChange={handleAddSlideshowPhotos}
                       className="hidden"
                     />
                   </label>
+                  <button
+                    type="button"
+                    disabled={slides.length < 2 || isModerating}
+                    onClick={handleBuildSlideshow}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[#5E6AD2]/15 border border-[#5E6AD2]/50 text-xs font-medium text-[#5E6AD2] dark:text-[#A6B0FA] hover:bg-[#5E6AD2]/25 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>1分スライドショーを自動構成</span>
+                  </button>
                 </div>
-              </div>
+              )}
             </div>
+
+            {/* Slideshow Slide Editor List */}
+            {mediaMode === 'slideshow' && slides.length > 0 && (
+              <div className="rounded-lg bg-[var(--bg-input)]/70 border border-[var(--border-hairline)] p-3 space-y-2">
+                <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                  スライド一覧と表示テキスト（順番に表示されます）
+                </p>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {slides.map((slide, idx) => (
+                    <div
+                      key={`${idx}-${slide.imageUrl.slice(0, 24)}`}
+                      className="flex items-center gap-2.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-2"
+                    >
+                      <img
+                        src={slide.imageUrl}
+                        alt={`スライド ${idx + 1}`}
+                        className="w-16 h-10 rounded object-cover shrink-0 border border-[var(--border-hairline)]"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <input
+                          type="text"
+                          value={slide.caption}
+                          disabled={isModerating}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSlides((prev) =>
+                              prev.map((s, sIdx) => (sIdx === idx ? { ...s, caption: val } : s))
+                            );
+                          }}
+                          placeholder={`スライド ${idx + 1} の字幕テキスト`}
+                          maxLength={80}
+                          className="w-full px-2.5 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#5E6AD2]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isModerating}
+                        onClick={() =>
+                          setSlides((prev) => prev.filter((_, sIdx) => sIdx !== idx))
+                        }
+                        aria-label={`スライド ${idx + 1} を削除`}
+                        className="p-1.5 rounded text-[var(--text-muted)] hover:text-[#F06B7E] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {slideshowReadyNotice && (
+                  <p className="text-[11px] text-[#4C9A7A] font-medium">{slideshowReadyNotice}</p>
+                )}
+              </div>
+            )}
 
             {durationError && (
               <p
@@ -660,14 +985,42 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
             />
           </div>
 
-          {/* Auto-moderation indicator */}
-          <div className="flex items-center gap-2 rounded-lg bg-[var(--bg-input)]/70 border border-[var(--border-hairline)] px-3 py-2 text-[11px] text-[var(--text-muted)]">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#5E6AD2] shrink-0" aria-hidden="true" />
-            <span>
-              {moderationPolicy.enableAutoModeration
-                ? '投稿時にテキスト・ハッシュタグ・サムネイル・動画フレームの自動安全チェックが実行されます。'
-                : '自動モデレーションは現在オフに設定されています。'}
-            </span>
+          {/* Publish / CTA / Legal Disclosure Extension Slot */}
+          <PostPublishOptionsSlot
+            value={monetization}
+            onChange={setMonetization}
+            disabled={isModerating}
+          />
+
+          {/* Mandatory Rights & Legal Compliance Checkbox */}
+          <div className="rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] p-3 space-y-2">
+            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={agreedToTerms}
+                disabled={isModerating}
+                onChange={(e) => {
+                  setAgreedToTerms(e.target.checked);
+                  if (e.target.checked && errorMsg) setErrorMsg('');
+                }}
+                className="mt-0.5 h-4 w-4 accent-[#5E6AD2] shrink-0 cursor-pointer"
+              />
+              <span className="text-xs text-[var(--text-primary)] leading-relaxed">
+                投稿する動画・画像・音声について、
+                <strong className="font-semibold">著作権・肖像権を侵害していないこと</strong>
+                および
+                <strong className="font-semibold">公職選挙法や法令・公序良俗に反しないこと</strong>
+                に同意します <span className="text-[#F06B7E]">*</span>
+              </span>
+            </label>
+            <div className="flex items-center gap-1.5 pl-6 text-[11px] text-[var(--text-muted)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#5E6AD2] shrink-0" aria-hidden="true" />
+              <span>
+                {moderationPolicy.enableAutoModeration
+                  ? '投稿時にテキスト・画像・動画フレームの自動安全審査が実行されます。'
+                  : '自動モデレーションは現在オフに設定されています。'}
+              </span>
+            </div>
           </div>
 
           {/* Submit Footer */}
@@ -686,11 +1039,16 @@ export const PostVideoModal: React.FC<PostVideoModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={isDurationInvalid || isModerating || !rateLimitCheck.allowed}
+                disabled={
+                  isDurationInvalid ||
+                  isModerating ||
+                  !rateLimitCheck.allowed ||
+                  !agreedToTerms
+                }
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#5E6AD2] hover:bg-[#6B77DE] text-xs font-medium text-white transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#5E6AD2]"
               >
                 {isModerating && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                <span>{isModerating ? '安全審査中...' : 'タイムラインに公開'}</span>
+                <span>{isModerating ? '安全審査中...' : '投稿する'}</span>
               </button>
             </div>
           </div>
