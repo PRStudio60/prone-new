@@ -103,11 +103,14 @@ describe('Category & search filtering', () => {
   });
 
   it('filters by hashtag, title, and creator name', () => {
-    const byHashtag = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '#地方創生' });
-    expect(byHashtag.some((v) => v.hashtags.includes('#地方創生'))).toBe(true);
+    const byHashtag = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '#クレープ屋' });
+    expect(byHashtag.some((v) => v.hashtags.includes('#クレープ屋'))).toBe(true);
 
-    const byCreator = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '文京区' });
+    const byCreator = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '杉並区' });
     expect(byCreator.length).toBeGreaterThan(0);
+
+    const bySchool = filterVideos(INITIAL_VIDEOS, { category: 'all', query: '吹奏楽部' });
+    expect(bySchool.length).toBeGreaterThan(0);
   });
 
   it('filters saved/bookmarked videos and sorts by popularity', () => {
@@ -176,7 +179,7 @@ describe('AI caption generator, SNS share URLs, and trending rankings', () => {
   });
 
   it('groups saved videos cleanly by category without empty groups', () => {
-    const savedSubset = [INITIAL_VIDEOS[0], INITIAL_VIDEOS[3]];
+    const savedSubset = [INITIAL_VIDEOS[1], INITIAL_VIDEOS[3]];
     const groups = groupVideosByCategory(savedSubset);
 
     expect(groups).toHaveLength(2);
@@ -199,9 +202,14 @@ describe('AI caption generator, SNS share URLs, and trending rankings', () => {
     expect(alltime[0].growthLabel).toContain('好評価率');
   });
 
-  it('marks all 5 initial platform videos explicitly as sample demo videos within 30-60s', () => {
+  it('marks all 5 initial platform videos explicitly as sample demo videos within 30-60s with MP4 sources', () => {
     expect(INITIAL_VIDEOS).toHaveLength(5);
     expect(INITIAL_VIDEOS.every((v) => v.isSample === true)).toBe(true);
     expect(INITIAL_VIDEOS.every((v) => isValidPrDuration(v.durationSec))).toBe(true);
+    expect(
+      INITIAL_VIDEOS.every(
+        (v) => typeof v.videoUrl === 'string' && v.videoUrl.startsWith('/videos/') && v.videoUrl.endsWith('.mp4')
+      )
+    ).toBe(true);
   });
 });

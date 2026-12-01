@@ -92,32 +92,37 @@ export const VideoCard: React.FC<VideoCardProps> = ({
         el.muted = true;
         void el.play().catch(() => {});
       });
-    } else {
-      prAudioEngine.startAmbient(video.category, volume, isMuted);
-      const firstCap = getActiveCaption(video, 0);
-      lastSpokenCaptionRef.current = firstCap;
-      prAudioEngine.speakCaption(firstCap, 1, volume, isMuted, enableNarration);
+
+      const syncInterval = window.setInterval(() => {
+        if (videoRef.current) {
+          setElapsedSec(videoRef.current.currentTime);
+        }
+      }, 100);
+
+      return () => {
+        window.clearInterval(syncInterval);
+      };
     }
+
+    prAudioEngine.startAmbient(video.category, volume, isMuted);
+    const firstCap = getActiveCaption(video, 0);
+    lastSpokenCaptionRef.current = firstCap;
+    prAudioEngine.speakCaption(firstCap, 1, volume, isMuted, enableNarration);
 
     const startTime = performance.now();
     const interval = window.setInterval(() => {
       const nextElapsed = (performance.now() - startTime) / 1000;
       if (nextElapsed >= video.durationSec) {
         setElapsedSec(0);
-        if (videoRef.current) {
-          videoRef.current.currentTime = 0;
-        }
         prAudioEngine.stopAll();
         onTogglePreview(video.id);
       } else {
         setElapsedSec(nextElapsed);
-        if (!video.videoUrl) {
-          const currentCap = getActiveCaption(video, nextElapsed);
-          if (currentCap !== lastSpokenCaptionRef.current) {
-            lastSpokenCaptionRef.current = currentCap;
-            prAudioEngine.playCueChime(volume, isMuted);
-            prAudioEngine.speakCaption(currentCap, 1, volume, isMuted, enableNarration);
-          }
+        const currentCap = getActiveCaption(video, nextElapsed);
+        if (currentCap !== lastSpokenCaptionRef.current) {
+          lastSpokenCaptionRef.current = currentCap;
+          prAudioEngine.playCueChime(volume, isMuted);
+          prAudioEngine.speakCaption(currentCap, 1, volume, isMuted, enableNarration);
         }
       }
     }, 100);
@@ -154,8 +159,15 @@ export const VideoCard: React.FC<VideoCardProps> = ({
           <video
             ref={videoRef}
             src={video.videoUrl}
+            poster={video.thumbnailUrl}
             muted={isMuted}
             playsInline
+            preload="auto"
+            onTimeUpdate={(e) => setElapsedSec(e.currentTarget.currentTime)}
+            onEnded={() => {
+              setElapsedSec(0);
+              onTogglePreview(video.id);
+            }}
             className="w-full h-full object-cover"
           />
         ) : !imgError ? (

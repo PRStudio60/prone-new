@@ -7,6 +7,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { SpotlightPlayerModal } from './components/SpotlightPlayerModal';
 import { TopBar } from './components/TopBar';
 import { TrendingRankingSection } from './components/TrendingRankingSection';
+import { TrialNoticeBanner } from './components/TrialNoticeBanner';
 import { VideoCard } from './components/VideoCard';
 import { INITIAL_VIDEOS } from './data/initialVideos';
 import { DEFAULT_USER_SETTINGS, UserSettings } from './types/settings';
@@ -345,6 +346,8 @@ export default function App() {
         />
 
         <main className="flex-1 min-w-0 py-6 lg:pl-7 space-y-5">
+          <TrialNoticeBanner />
+
           {/* Workspace Header + Search Bar */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[var(--border-hairline)]">
             <div className="space-y-1">

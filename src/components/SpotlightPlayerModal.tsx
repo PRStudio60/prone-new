@@ -106,13 +106,23 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
         setAutoplayBlocked(true);
         void el.play().catch(() => {});
       });
-    } else {
-      prAudioEngine.startAmbient(video.category, volume, isMuted);
-      const currentCap = getActiveCaption(video, elapsedSec);
-      if (currentCap !== lastSpokenCaptionRef.current) {
-        lastSpokenCaptionRef.current = currentCap;
-        prAudioEngine.speakCaption(currentCap, playbackRate, volume, isMuted, enableNarration);
-      }
+
+      const syncInterval = window.setInterval(() => {
+        if (videoRef.current) {
+          setElapsedSec(videoRef.current.currentTime);
+        }
+      }, 100);
+
+      return () => {
+        window.clearInterval(syncInterval);
+      };
+    }
+
+    prAudioEngine.startAmbient(video.category, volume, isMuted);
+    const currentCap = getActiveCaption(video, elapsedSec);
+    if (currentCap !== lastSpokenCaptionRef.current) {
+      lastSpokenCaptionRef.current = currentCap;
+      prAudioEngine.speakCaption(currentCap, playbackRate, volume, isMuted, enableNarration);
     }
 
     let lastTick = performance.now();
@@ -128,13 +138,11 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
           prAudioEngine.stopAll();
           return video.durationSec;
         }
-        if (!video.videoUrl) {
-          const cap = getActiveCaption(video, next);
-          if (cap !== lastSpokenCaptionRef.current) {
-            lastSpokenCaptionRef.current = cap;
-            prAudioEngine.playCueChime(volume, isMuted);
-            prAudioEngine.speakCaption(cap, playbackRate, volume, isMuted, enableNarration);
-          }
+        const cap = getActiveCaption(video, next);
+        if (cap !== lastSpokenCaptionRef.current) {
+          lastSpokenCaptionRef.current = cap;
+          prAudioEngine.playCueChime(volume, isMuted);
+          prAudioEngine.speakCaption(cap, playbackRate, volume, isMuted, enableNarration);
         }
         return next;
       });
@@ -160,13 +168,20 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
         setIsPlaying((p) => {
           if (!p && elapsedSec >= video.durationSec) {
             setElapsedSec(0);
+            if (videoRef.current) {
+              videoRef.current.currentTime = 0;
+            }
           }
           return !p;
         });
       } else if (e.key === 'ArrowRight') {
-        setElapsedSec((prev) => Math.min(video.durationSec, prev + 5));
+        const nextSec = Math.min(video.durationSec, elapsedSec + 5);
+        setElapsedSec(nextSec);
+        if (videoRef.current) videoRef.current.currentTime = nextSec;
       } else if (e.key === 'ArrowLeft') {
-        setElapsedSec((prev) => Math.max(0, prev - 5));
+        const nextSec = Math.max(0, elapsedSec - 5);
+        setElapsedSec(nextSec);
+        if (videoRef.current) videoRef.current.currentTime = nextSec;
       } else if (e.key.toLowerCase() === 'm') {
         prAudioEngine.unlock();
         onToggleMute();
@@ -219,8 +234,15 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
               <video
                 ref={videoRef}
                 src={video.videoUrl}
+                poster={video.thumbnailUrl}
                 muted={isMuted}
                 playsInline
+                preload="auto"
+                onTimeUpdate={(e) => setElapsedSec(e.currentTarget.currentTime)}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  setElapsedSec(video.durationSec);
+                }}
                 className="w-full h-full object-cover"
               />
             ) : (

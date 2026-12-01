@@ -1,14 +1,14 @@
-import thumbBusinessSaas from '../assets/images/thumb_business_saas_1794558155494.jpg';
-import thumbLocalCraft from '../assets/images/thumb_local_craft_1794558154402.jpg';
-import thumbPersonalCreator from '../assets/images/thumb_personal_creator_1794558155737.jpg';
-import thumbPoliticsCivic from '../assets/images/thumb_politics_civic_1794558153796.jpg';
-import thumbSchoolClub from '../assets/images/thumb_school_club_1794558154678.jpg';
+import sampleCorporatePr from '../assets/images/sample_corporate_pr_1795409432725.jpg';
+import sampleCrepeShop from '../assets/images/sample_crepe_shop_1795409431587.jpg';
+import sampleHairSalon from '../assets/images/sample_hair_salon_1795409431674.jpg';
+import samplePoliticsCivic from '../assets/images/sample_politics_civic_1795409431265.jpg';
+import sampleSchoolClub from '../assets/images/sample_school_club_1795409431811.jpg';
 import { VideoCategoryId } from '../types/video';
 
 export const CATEGORY_THUMBNAILS: Record<VideoCategoryId, string> = {
-  politics: thumbPoliticsCivic,
-  local: thumbLocalCraft,
-  school: thumbSchoolClub,
-  personal: thumbPersonalCreator,
-  business: thumbBusinessSaas,
+  politics: samplePoliticsCivic,
+  local: sampleCrepeShop,
+  school: sampleSchoolClub,
+  personal: sampleHairSalon,
+  business: sampleCorporatePr,
 };

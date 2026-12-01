@@ -146,12 +146,14 @@ describe('SEO formatting and structured data builders', () => {
     expect(jsonLd.thumbnailUrl[0].startsWith('https://prone.example.com')).toBe(true);
     expect(jsonLd.uploadDate).toBe(new Date(video.createdAtTs).toISOString());
     expect(jsonLd.duration).toBe(formatIsoDuration(video.durationSec));
-    expect(jsonLd.contentUrl).toBe(`https://prone.example.com/?v=${encodeURIComponent(video.id)}`);
+    expect(jsonLd.contentUrl).toBe('https://prone.example.com/videos/sample-school-club.mp4');
 
-    // Uses public videoUrl when present (non-blob)
-    const videoWithPublicFile = { ...video, videoUrl: '/videos/demo.mp4' };
-    const publicJsonLd = buildVideoJsonLd(videoWithPublicFile, 'https://prone.example.com');
-    expect(publicJsonLd.contentUrl).toBe('https://prone.example.com/videos/demo.mp4');
+    // Falls back to page URL when videoUrl is omitted
+    const videoWithoutFile = { ...video, videoUrl: undefined };
+    const fallbackJsonLd = buildVideoJsonLd(videoWithoutFile, 'https://prone.example.com');
+    expect(fallbackJsonLd.contentUrl).toBe(
+      `https://prone.example.com/?v=${encodeURIComponent(video.id)}`
+    );
 
     // Ignores ephemeral blob URLs for crawler contentUrl
     const videoWithBlob = { ...video, videoUrl: 'blob:https://prone.example.com/1234' };
