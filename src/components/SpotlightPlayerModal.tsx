@@ -290,8 +290,11 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
             <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 {video.isSample ? (
-                  <span className="px-2 py-1 rounded-md bg-[#D97706] border border-[#F59E0B]/40 text-white text-[11px] font-mono font-semibold tracking-wider uppercase shadow-[0_2px_10px_rgba(217,119,6,0.45)] whitespace-nowrap shrink-0">
-                    SAMPLE
+                  <span
+                    title="架空のサンプル（デモ）動画です"
+                    className="px-2 py-1 rounded-md bg-[#D97706] border border-[#F59E0B]/40 text-white text-[11px] font-mono font-semibold tracking-wider uppercase shadow-[0_2px_10px_rgba(217,119,6,0.45)] whitespace-nowrap shrink-0"
+                  >
+                    SAMPLE・デモ
                   </span>
                 ) : (
                   <div className="flex items-center gap-1 shrink-0">
@@ -575,7 +578,7 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
             </p>
             {video.isSample && (
               <p className="text-[11px] text-[var(--text-subtle)] leading-snug">
-                ※これはプラットフォームのサンプル（デモ）動画です
+                ※架空のサンプル（デモ）動画です。再生数・いいね数はデモ用のサンプル値です。
               </p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-subtle)] font-mono tabular-nums pt-1">
@@ -583,6 +586,9 @@ export const SpotlightPlayerModal: React.FC<SpotlightPlayerModalProps> = ({
                 <span className="inline-flex items-center gap-1">
                   <Eye className="w-3.5 h-3.5" />
                   {formatCompactCount(video.views)}回再生
+                  {video.isSample && (
+                    <span className="font-sans text-[10px]">（サンプル値）</span>
+                  )}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{video.creatorRole}</span>

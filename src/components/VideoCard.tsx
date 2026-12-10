@@ -220,8 +220,11 @@ export const VideoCard: React.FC<VideoCardProps> = ({
         <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
           <div className="flex items-center gap-1.5 min-w-0">
             {video.isSample ? (
-              <span className="px-2 py-0.5 rounded-md bg-[#D97706] border border-[#F59E0B]/40 text-white text-[10px] font-mono font-semibold tracking-wider uppercase shadow-[0_2px_10px_rgba(217,119,6,0.45)] whitespace-nowrap shrink-0">
-                SAMPLE
+              <span
+                title="架空のサンプル（デモ）動画です"
+                className="px-2 py-0.5 rounded-md bg-[#D97706] border border-[#F59E0B]/40 text-white text-[10px] font-mono font-semibold tracking-wider uppercase shadow-[0_2px_10px_rgba(217,119,6,0.45)] whitespace-nowrap shrink-0"
+              >
+                SAMPLE・デモ
               </span>
             ) : (
               <div className="flex items-center gap-1 shrink-0">
@@ -400,9 +403,17 @@ export const VideoCard: React.FC<VideoCardProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-[11px] text-[var(--text-subtle)] font-mono tabular-nums shrink-0">
+          <div
+            className="flex items-center gap-1 text-[11px] text-[var(--text-subtle)] font-mono tabular-nums shrink-0"
+            title={video.isSample ? 'デモ表示用のサンプル再生数です' : undefined}
+          >
             <Eye className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{formatCompactCount(video.views)}</span>
+            {video.isSample && (
+              <span className="font-sans text-[10px] text-[var(--text-subtle)] opacity-85">
+                (デモ値)
+              </span>
+            )}
           </div>
         </div>
 
@@ -425,7 +436,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
           </p>
           {video.isSample && (
             <p className="text-[11px] text-[var(--text-subtle)] leading-snug">
-              ※これはプラットフォームのサンプル（デモ）動画です
+              ※架空のサンプル（デモ）動画です。再生数・いいね数はデモ用のサンプル値です。
             </p>
           )}
         </div>

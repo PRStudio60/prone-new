@@ -16,7 +16,10 @@ export type AnalyticsEventName =
   | 'search_query'
   | 'category_select'
   | 'hashtag_select'
-  | 'view_mode_change';
+  | 'view_mode_change'
+  | 'feedback_open'
+  | 'feedback_submit'
+  | 'welcome_guide_dismiss';
 
 export type AnalyticsPrimitive = string | number | boolean | null | undefined;
 

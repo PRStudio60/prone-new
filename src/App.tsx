@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Maximize2,
+  MessageSquarePlus,
   Pause,
   Play,
   Search,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { CategorySidebar } from './components/CategorySidebar';
+import { FeedbackModal } from './components/FeedbackModal';
 import { ModerationCenterModal } from './components/ModerationCenterModal';
 import { SponsoredFeedSlot } from './components/MonetizationSlots';
 import { PostVideoModal } from './components/PostVideoModal';
@@ -21,7 +23,9 @@ import { TopBar } from './components/TopBar';
 import { TrendingRankingSection } from './components/TrendingRankingSection';
 import { TrialNoticeBanner } from './components/TrialNoticeBanner';
 import { VideoCard } from './components/VideoCard';
+import { WelcomeGuideCard } from './components/WelcomeGuideCard';
 import { INITIAL_VIDEOS } from './data/initialVideos';
+import { NewFeedbackInput, UserFeedbackEntry } from './types/feedback';
 import {
   AbuseTrackerState,
   ModerationLogEntry,
@@ -31,6 +35,11 @@ import {
 import { DEFAULT_USER_SETTINGS, UserSettings } from './types/settings';
 import { CategoryId, NewVideoInput, PRVideo, TrendingPeriod, ViewMode } from './types/video';
 import { trackEvent } from './utils/analytics';
+import {
+  clearFeedbackEntries,
+  loadFeedbackEntries,
+  submitUserFeedback,
+} from './utils/feedbackStorage';
 import {
   DEFAULT_MODERATION_POLICY,
   mergePolicyConfig,
@@ -56,6 +65,16 @@ const LIKES_STORAGE_KEY = 'prone-likes-v1';
 const MODERATION_POLICY_STORAGE_KEY = 'prone-moderation-policy-v1';
 const MODERATION_LOGS_STORAGE_KEY = 'prone-moderation-logs-v1';
 const ABUSE_TRACKER_STORAGE_KEY = 'prone-abuse-tracker-v1';
+const WELCOME_GUIDE_DISMISSED_KEY = 'prone-welcome-guide-dismissed-v1';
+
+function loadWelcomeGuideDismissed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(WELCOME_GUIDE_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 const DEFAULT_ABUSE_TRACKER: AbuseTrackerState = {
   recentSubmissionTimestamps: [],
@@ -168,9 +187,16 @@ export default function App() {
     getInitialTheaterVideoId(INITIAL_VIDEOS)
   );
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
+  const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isModerationModalOpen, setIsModerationModalOpen] = useState(false);
   const [reportingVideo, setReportingVideo] = useState<PRVideo | null>(null);
+  const [welcomeGuideDismissed, setWelcomeGuideDismissed] = useState<boolean>(
+    loadWelcomeGuideDismissed
+  );
+  const [feedbackEntries, setFeedbackEntries] = useState<UserFeedbackEntry[]>(
+    loadFeedbackEntries
+  );
 
   const [settings, setSettings] = useState<UserSettings>(loadInitialSettings);
   const [isMuted, setIsMuted] = useState<boolean>(() => loadInitialSettings().defaultMuted);
@@ -420,6 +446,31 @@ export default function App() {
   const handleOpenReportModal = useCallback((video: PRVideo) => {
     trackEvent('video_report_open', { videoId: video.id, category: video.category });
     setReportingVideo(video);
+  }, []);
+
+  const handleOpenFeedbackModal = useCallback(() => {
+    trackEvent('feedback_open', { viewMode, category: selectedCategory });
+    setIsFeedbackModalOpen(true);
+  }, [viewMode, selectedCategory]);
+
+  const handleSubmitFeedback = useCallback((input: NewFeedbackInput) => {
+    const saved = submitUserFeedback(input);
+    setFeedbackEntries((prev) => [saved, ...prev]);
+  }, []);
+
+  const handleClearFeedbackEntries = useCallback(() => {
+    clearFeedbackEntries();
+    setFeedbackEntries([]);
+  }, []);
+
+  const handleDismissWelcomeGuide = useCallback(() => {
+    setWelcomeGuideDismissed(true);
+    trackEvent('welcome_guide_dismiss');
+    try {
+      window.localStorage.setItem(WELCOME_GUIDE_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
 
   const handleUpdateSettings = useCallback((next: UserSettings) => {
@@ -749,6 +800,7 @@ export default function App() {
           prAudioEngine.stopAll();
         }}
         onOpenPostModal={() => setIsPostModalOpen(true)}
+        onOpenFeedbackModal={handleOpenFeedbackModal}
         onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
         onOpenModerationModal={() => setIsModerationModalOpen(true)}
         savedCount={savedCount}
@@ -771,7 +823,15 @@ export default function App() {
         />
 
         <main className="flex-1 min-w-0 py-6 lg:pl-7 space-y-5">
-          <TrialNoticeBanner />
+          {!welcomeGuideDismissed && (
+            <WelcomeGuideCard
+              onDismiss={handleDismissWelcomeGuide}
+              onOpenPostModal={() => setIsPostModalOpen(true)}
+              onOpenFeedbackModal={handleOpenFeedbackModal}
+            />
+          )}
+
+          <TrialNoticeBanner onOpenFeedbackModal={handleOpenFeedbackModal} />
 
           {moderationFeedback && (
             <div
@@ -948,7 +1008,7 @@ export default function App() {
                   </span>
                   {weeklyTopHighlight.video.isSample && (
                     <span className="px-1.5 py-0.5 rounded bg-[#D97706]/15 border border-[#D97706]/40 text-[#D97706] text-[10px] font-mono font-semibold">
-                      SAMPLE
+                      SAMPLE・デモ値
                     </span>
                   )}
                 </div>
@@ -1143,6 +1203,23 @@ export default function App() {
         </main>
       </div>
 
+      {/* Minimal Free-Beta Footer with Feedback Shortcut */}
+      <footer className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/50">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
+          <p className="leading-relaxed">
+            PROne（ピーアールワン）完全無料ベータ試験運用中 · 現在すべての機能を課金なしでご利用いただけます
+          </p>
+          <button
+            type="button"
+            onClick={handleOpenFeedbackModal}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[#5E6AD2]/60 text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5 text-[#5E6AD2]" aria-hidden="true" />
+            <span>ご意見・不具合報告（フィードバック）</span>
+          </button>
+        </div>
+      </footer>
+
       <SpotlightPlayerModal
         video={activeTheaterVideo}
         queue={filteredVideos}
@@ -1168,6 +1245,12 @@ export default function App() {
         onSubmitReport={handleSubmitReport}
       />
 
+      <FeedbackModal
+        isOpen={isFeedbackModalOpen}
+        onClose={() => setIsFeedbackModalOpen(false)}
+        onSubmitFeedback={handleSubmitFeedback}
+      />
+
       <PostVideoModal
         isOpen={isPostModalOpen}
         onClose={() => setIsPostModalOpen(false)}
@@ -1182,6 +1265,9 @@ export default function App() {
         onClose={() => setIsSettingsModalOpen(false)}
         settings={settings}
         onUpdateSettings={handleUpdateSettings}
+        feedbackEntries={feedbackEntries}
+        onClearFeedbackEntries={handleClearFeedbackEntries}
+        onOpenFeedbackModal={handleOpenFeedbackModal}
       />
 
       <ModerationCenterModal

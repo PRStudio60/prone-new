@@ -1,5 +1,22 @@
-import React, { useEffect } from 'react';
-import { Bell, Moon, RotateCcw, Sun, Volume2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Bell,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  MessageSquareText,
+  Moon,
+  RotateCcw,
+  Sun,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  UserFeedbackEntry,
+  getFeedbackCategoryLabel,
+} from '../types/feedback';
 import { DEFAULT_USER_SETTINGS, ThemeMode, UserSettings } from '../types/settings';
 
 interface SettingsModalProps {
@@ -7,6 +24,9 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: UserSettings;
   onUpdateSettings: (next: UserSettings) => void;
+  feedbackEntries?: UserFeedbackEntry[];
+  onClearFeedbackEntries?: () => void;
+  onOpenFeedbackModal?: () => void;
 }
 
 interface ToggleRowProps {
@@ -52,7 +72,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onUpdateSettings,
+  feedbackEntries = [],
+  onClearFeedbackEntries,
+  onOpenFeedbackModal,
 }) => {
+  const [showFeedbackList, setShowFeedbackList] = useState(false);
+  const [copiedJson, setCopiedJson] = useState(false);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -267,6 +293,126 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
             />
           </div>
+        </section>
+
+        {/* 4. Developer / Admin Feedback Review Panel */}
+        <section className="space-y-2 pt-4 border-t border-[var(--border-hairline)]">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowFeedbackList((prev) => !prev)}
+              aria-expanded={showFeedbackList}
+              className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <MessageSquareText className="w-3.5 h-3.5 text-[#5E6AD2]" aria-hidden="true" />
+              <span>送信済みフィードバック確認（開発・運用用）</span>
+              <span className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+                {feedbackEntries.length}件
+              </span>
+              {showFeedbackList ? (
+                <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+              )}
+            </button>
+
+            {onOpenFeedbackModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFeedbackModal();
+                }}
+                className="text-[11px] font-medium text-[#5E6AD2] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                新規送信
+              </button>
+            )}
+          </div>
+
+          {showFeedbackList && (
+            <div className="rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] p-3 space-y-2.5">
+              {feedbackEntries.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] text-center py-3">
+                  このブラウザに保存されているフィードバックはまだありません。
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[var(--text-subtle)]">
+                      ローカル保存済みの最新 {feedbackEntries.length} 件を表示
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(
+                              JSON.stringify(feedbackEntries, null, 2)
+                            );
+                            setCopiedJson(true);
+                            window.setTimeout(() => setCopiedJson(false), 2000);
+                          } catch {
+                            // Ignore clipboard errors
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        {copiedJson ? (
+                          <>
+                            <Check className="w-3 h-3 text-[#4C9A7A]" aria-hidden="true" />
+                            <span>JSONコピー済み</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                            <span>JSONコピー</span>
+                          </>
+                        )}
+                      </button>
+
+                      {onClearFeedbackEntries && (
+                        <button
+                          type="button"
+                          onClick={onClearFeedbackEntries}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-muted)] hover:text-[#F06B7E] cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>履歴クリア</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <ul className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                    {feedbackEntries.map((item) => (
+                      <li
+                        key={item.id}
+                        className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-2.5 space-y-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="px-1.5 py-0.5 rounded bg-[#5E6AD2]/14 text-[#5E6AD2] dark:text-[#A6B0FA] font-medium">
+                            {getFeedbackCategoryLabel(item.category)}
+                          </span>
+                          <span className="font-mono tabular-nums text-[var(--text-subtle)]">
+                            {new Date(item.createdAtTs).toLocaleString('ja-JP')}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap break-words">
+                          {item.comment}
+                        </p>
+                        {item.contact && (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            返信先: <span className="font-mono">{item.contact}</span>
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Footer */}

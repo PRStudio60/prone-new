@@ -133,7 +133,7 @@ export const TrendingRankingSection: React.FC<TrendingRankingSectionProps> = ({
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="text-[11px] text-[var(--text-subtle)]">
-                          ※サンプル動画
+                          ※架空サンプル動画（数値はデモ表示）
                         </span>
                       </>
                     )}
@@ -143,7 +143,10 @@ export const TrendingRankingSection: React.FC<TrendingRankingSectionProps> = ({
 
               {/* Metrics + Quick Actions */}
               <div className="flex items-center justify-between sm:justify-end gap-4 pl-9 sm:pl-0 shrink-0">
-                <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-[var(--text-subtle)]">
+                <div
+                  className="flex items-center gap-3 text-xs font-mono tabular-nums text-[var(--text-subtle)]"
+                  title={video.isSample ? 'デモ表示用のサンプル数値です' : undefined}
+                >
                   <span className="inline-flex items-center gap-1">
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                     {formatCompactCount(video.views)}
@@ -152,6 +155,11 @@ export const TrendingRankingSection: React.FC<TrendingRankingSectionProps> = ({
                     <Heart className="w-3.5 h-3.5" aria-hidden="true" />
                     {formatCompactCount(video.likes)}
                   </span>
+                  {video.isSample && (
+                    <span className="font-sans text-[10px] text-[var(--text-subtle)]">
+                      (デモ値)
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5">

@@ -17,6 +17,7 @@ import {
 } from '../types/video';
 import { trackEvent } from '../utils/analytics';
 import {
+  MONETIZATION_FEATURE_FLAGS,
   PLAN_TIER_LABELS,
   getDisclosureLabelMeta,
   resolveVideoMonetization,
@@ -263,7 +264,9 @@ export const SpotlightSupportSlot: React.FC<SpotlightSupportSlotProps> = ({
   const [supportMessage, setSupportMessage] = useState('');
   const meta = resolveVideoMonetization(video);
 
-  if (!meta.tippingEnabled) return null;
+  if (!MONETIZATION_FEATURE_FLAGS.enableTippingUi || !meta.tippingEnabled) {
+    return null;
+  }
 
   return (
     <div
@@ -340,8 +343,8 @@ export const PostPublishOptionsSlot: React.FC<PostPublishOptionsSlotProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[11px] text-[var(--text-subtle)] hidden sm:inline">
-            {PLAN_TIER_LABELS[value.planTier ?? 'free']}
+          <span className="text-[11px] text-[#4C9A7A] font-medium hidden sm:inline">
+            完全無料
           </span>
           {isExpanded ? (
             <ChevronUp className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
@@ -418,8 +421,12 @@ export const PostPublishOptionsSlot: React.FC<PostPublishOptionsSlotProps> = ({
             </div>
           </div>
 
-          {/* Legal Disclosure & Tipping Toggles */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* Legal Disclosure (& future Tipping Toggle behind feature flag) */}
+          <div
+            className={`grid grid-cols-1 ${
+              MONETIZATION_FEATURE_FLAGS.enableTippingUi ? 'sm:grid-cols-2' : ''
+            } gap-2.5`}
+          >
             <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer">
               <input
                 type="checkbox"
@@ -441,58 +448,61 @@ export const PostPublishOptionsSlot: React.FC<PostPublishOptionsSlotProps> = ({
               </span>
             </label>
 
-            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer">
-              <input
-                type="checkbox"
-                disabled={disabled}
-                checked={Boolean(value.tippingEnabled)}
-                onChange={(e) =>
-                  onChange({
-                    ...value,
-                    tippingEnabled: e.target.checked,
-                  })
-                }
-                className="mt-0.5 accent-[#5E6AD2] cursor-pointer"
-              />
-              <span className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                <strong className="font-medium text-[var(--text-primary)] block">
-                  応援・サポート枠を表示する
-                </strong>
-                拡大視聴画面に応援アクション枠を表示します（将来的な決済連携に対応）。
-              </span>
-            </label>
+            {MONETIZATION_FEATURE_FLAGS.enableTippingUi && (
+              <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={disabled}
+                  checked={Boolean(value.tippingEnabled)}
+                  onChange={(e) =>
+                    onChange({
+                      ...value,
+                      tippingEnabled: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 accent-[#5E6AD2] cursor-pointer"
+                />
+                <span className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="font-medium text-[var(--text-primary)] block">
+                    応援・サポート枠を表示する
+                  </strong>
+                  拡大視聴画面に応援アクション枠を表示します。
+                </span>
+              </label>
+            )}
           </div>
 
-          {/* Plan Tier Placeholder Selector (Free active; future tiers ready) */}
-          <div className="space-y-1">
-            <span className="block text-[11px] font-medium text-[var(--text-secondary)]">
-              公開プラン（試験運用中はすべて無料枠で公開されます）
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {(['free', 'standard', 'pro', 'sponsor'] as PlanTier[]).map((tier) => {
-                const isSelected = (value.planTier ?? 'free') === tier;
-                const isFutureTier = tier !== 'free';
-                return (
-                  <button
-                    key={tier}
-                    type="button"
-                    disabled={disabled || isFutureTier}
-                    onClick={() => onChange({ ...value, planTier: tier })}
-                    className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors ${
-                      isSelected
-                        ? 'bg-[#5E6AD2]/15 border-[#5E6AD2] text-[var(--text-primary)] font-medium'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-subtle)] opacity-65 cursor-not-allowed'
-                    }`}
-                  >
-                    <span className="block truncate">{PLAN_TIER_LABELS[tier]}</span>
-                    {isFutureTier && (
-                      <span className="text-[9px] text-[var(--text-subtle)]">拡張予定枠</span>
-                    )}
-                  </button>
-                );
-              })}
+          {MONETIZATION_FEATURE_FLAGS.showPaidTierOptions ? (
+            <div className="space-y-1">
+              <span className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                公開プラン
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {(['free', 'standard', 'pro', 'sponsor'] as PlanTier[]).map((tier) => {
+                  const isSelected = (value.planTier ?? 'free') === tier;
+                  return (
+                    <button
+                      key={tier}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onChange({ ...value, planTier: tier })}
+                      className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#5E6AD2]/15 border-[#5E6AD2] text-[var(--text-primary)] font-medium'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <span className="block truncate">{PLAN_TIER_LABELS[tier]}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          ) : (
+            <p className="text-[11px] text-[var(--text-muted)]">
+              ※試験運用中は詳細リンクの設定を含め、すべての機能を完全無料でご利用いただけます。
+            </p>
+          )}
         </div>
       )}
     </div>

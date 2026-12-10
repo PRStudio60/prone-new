@@ -18,6 +18,15 @@ export interface ResolvedMonetizationMeta {
   isExpired: boolean;
 }
 
+/**
+ * Feature flags controlling whether future monetization UI controls are displayed.
+ * Kept false during the completely free beta to avoid any billing/paid-plan confusion.
+ */
+export const MONETIZATION_FEATURE_FLAGS = {
+  showPaidTierOptions: false,
+  enableTippingUi: false,
+} as const;
+
 export const PLAN_TIER_LABELS: Record<PlanTier, string> = {
   free: '無料プラン（標準）',
   standard: 'スタンダード（CTA拡張）',
