@@ -875,25 +875,33 @@ export default function App() {
 
           {/* Workspace Header + Search Bar */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[var(--border-hairline)]">
-            <div className="space-y-1">
-              <div className="flex items-baseline gap-3">
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)] text-balance">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h1 className="text-lg sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)] leading-snug text-balance">
                   {viewMode === 'saved'
                     ? 'お気に入り・保存済み'
                     : viewMode === 'trending'
-                      ? `人気順 · ${activeCategoryMeta.label}`
-                      : activeCategoryMeta.label}
+                      ? `人気順 · ${
+                          selectedCategory === 'all'
+                            ? '注目の60秒PR動画'
+                            : activeCategoryMeta.label
+                        }`
+                      : selectedCategory === 'all'
+                        ? '60秒以内で魅力を伝える・見つけるPR動画'
+                        : `${activeCategoryMeta.label}の60秒PR動画`}
                 </h1>
-                <span className="text-xs font-mono tabular-nums text-[var(--text-subtle)]">
+                <span className="text-xs font-mono tabular-nums text-[var(--text-subtle)] shrink-0">
                   {filteredVideos.length}件
                 </span>
               </div>
-              <p className="text-xs sm:text-[13px] text-[var(--text-muted)]">
+              <p className="text-xs sm:text-[13px] text-[var(--text-muted)] leading-relaxed max-w-2xl break-words">
                 {viewMode === 'saved'
-                  ? '保存した60秒PR動画をカテゴリ別に整理して、すぐにプレビュー再生・SNS共有できます。'
+                  ? '保存した60秒PR動画をカテゴリ別に整理して、いつでも見返したりSNSで共有できます。'
                   : viewMode === 'trending'
-                    ? '再生数・いいね数の伸び率から急上昇中の60秒PR動画をランキング表示します。'
-                    : activeCategoryMeta.description}
+                    ? '再生数・いいね数の伸びから、今よく見られている60秒以内のPR動画をチェックできます。'
+                    : selectedCategory === 'all'
+                      ? '長い動画を作るほどではない地域のお店・部活・個人・ビジネス・行政の活動も、60秒以内の短い動画で気軽に投稿・視聴できます。'
+                      : `${activeCategoryMeta.description} — 60秒以内で手軽に視聴・投稿できます。`}
               </p>
             </div>
 

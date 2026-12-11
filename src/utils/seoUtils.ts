@@ -2,9 +2,10 @@ import { useEffect } from 'react';
 import { PRVideo } from '../types/video';
 
 export const VIDEO_STRUCTURED_DATA_SCRIPT_ID = 'video-structured-data';
-export const DEFAULT_SITE_TITLE = 'PROne（ピーアールワン）— 60秒PR動画プラットフォーム';
+export const DEFAULT_SITE_TITLE =
+  'PROne（ピーアールワン）｜60秒PR動画で魅力を投稿・視聴できるショート動画プラットフォーム';
 export const DEFAULT_SITE_DESCRIPTION =
-  '政治・地域・学校・個人・ビジネスのPR動画をすべて約1分（60秒）でサクッと視聴・共有できるWebプラットフォーム。';
+  '長い動画を作るほどではない地域・学校・個人・ビジネス・行政の活動も、60秒以内で気軽に投稿・視聴できる無料のPRショート動画プラットフォーム。';
 
 export interface VideoSeoMetadata {
   title: string;
