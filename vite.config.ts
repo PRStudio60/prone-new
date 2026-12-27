@@ -1,22 +1,17 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
-export default defineConfig(() => {
-  return {
-    plugins: [react(), tailwindcss()],
-    resolve: {
-      alias: {
-        '@': path.resolve(import.meta.dirname, '.'),
-      },
-    },
-    server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
-    },
-  };
+/** Xなどのリンク画像は絶対URLが必要なので、Vercelが教えてくれる公開先のアドレスを付ける */
+const absoluteOgImage = (): Plugin => ({
+  name: 'absolute-og-image',
+  transformIndexHtml(html) {
+    const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    return host ? html.replace('content="/og-image.png"', `content="https://${host}/og-image.png"`) : html;
+  },
+});
+
+export default defineConfig({
+  plugins: [react(), tailwindcss(), absoluteOgImage()],
+  build: { chunkSizeWarningLimit: 1300 },
 });
