@@ -10,7 +10,7 @@ export function InfoSheet({ onClose, onFeedback }: { onClose: () => void; onFeed
             <li key={t} className="flex gap-3"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-white">{i + 1}</span>{t}</li>
           ))}
         </ol>
-        <section><h3 className="font-bold">写真や動画の扱い</h3><p className="mt-1">動画は、お使いの端末の中で作ります。選んだ写真・動画・文章を、このアプリが外に送ることはありません。</p></section>
+        <section><h3 className="font-bold">写真や動画の扱い</h3><p className="mt-1">動画は、お使いの端末の中で作ります。選んだ写真・動画・文章を、このアプリが外に送ることはありません。開かれた回数だけは、Vercelのアクセス解析で数えています（Cookieは使いません）。</p></section>
         <section><h3 className="font-bold">保存について</h3><p className="mt-1">作りかけの内容は、このブラウザの中に残ります。閲覧データを消したり、長く開かなかったりすると、消えることがあります。大切な動画は端末に保存してください。</p></section>
         <section><h3 className="font-bold">音楽について</h3><p className="mt-1">このアプリのために作った曲です。できた動画と一緒に、お店や会社の宣伝にも使えます。</p></section>
         <section><h3 className="font-bold">投稿の前に</h3><p className="mt-1">写っている人の許可と、写真・作品の権利を確かめてください。広告として投稿するときは「PR」などの表示が必要です。選挙に関する動画は、公職選挙法の決まりがあります。</p></section>
