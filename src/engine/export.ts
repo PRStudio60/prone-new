@@ -142,7 +142,13 @@ export async function exportVideo(project: Project, onProgress: (rate: number) =
       const t = n / FPS;
       for (const [i, clip] of clips) {
         const seg = timeline.segments[i];
-        if (t < seg.start || t > seg.start + seg.duration + FADE) continue;
+        if (t < seg.start) continue;
+        if (t > seg.start + seg.duration + FADE) {
+          // 使い終わった動画をすぐ手放す。場面が多いと、スマホが同時に開ける数を超えてしまう
+          clips.delete(i);
+          await clip.frames.return(undefined);
+          continue;
+        }
         const want = Math.floor(Math.min(t - seg.start, seg.duration) * FPS + 0.001);
         while (clip.frameNo < want) {
           const next = await clip.frames.next();

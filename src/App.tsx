@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AutoSheet } from './components/AutoSheet';
 import { Editor } from './components/Editor';
 import { Home } from './components/Home';
 import { FeedbackSheet, InfoSheet } from './components/InfoSheets';
 import { ResultSheet } from './components/ResultSheet';
 import { emptyProject } from './data/samples';
 import { MAX_SCENES, readFiles } from './engine/media';
-import { listProjects, removeProject, saveProject } from './lib/store';
-import type { GenreId, Project } from './types';
+import { AUTO_MIN_SECONDS } from './engine/pick';
+import { listProjects, removeProject, saveProject, tidyFiles } from './lib/store';
+import type { GenreId, Project, Scene } from './types';
 
 type Panel = 'info' | 'feedback' | 'export' | null;
 interface Notice { text: string; undo?: () => void; key: number }
@@ -17,6 +19,7 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [auto, setAuto] = useState<{ videos: Scene[]; genre?: GenreId } | null>(null);
   const saveFailed = useRef(false);
   const pending = useRef<Project | null>(null);
 
@@ -28,7 +31,7 @@ export default function App() {
   }, [notice]);
 
   const reload = useCallback(() => listProjects().then(setWorks, () => undefined), []);
-  useEffect(() => void reload(), [reload]);
+  useEffect(() => void tidyFiles().catch(() => undefined).then(reload), [reload]);
 
   const flush = useCallback(async () => {
     const p = pending.current;
@@ -85,15 +88,20 @@ export default function App() {
     return () => window.removeEventListener('popstate', back);
   }, [flush, reload]);
 
-  const start = async (files: File[], genre: GenreId = 'shop') => {
+  const begin = (next: Project) => {
+    setAuto(null);
+    pending.current = next;
+    open(next);
+  };
+  const start = async (files: File[], genre?: GenreId) => {
     setBusy(true);
     try {
       const { scenes, problems } = await readFiles(files, MAX_SCENES);
       if (problems.length) notify(problems.join('\n'));
       if (!scenes.length) return;
-      const next = { ...emptyProject(genre), scenes };
-      pending.current = next;
-      open(next);
+      const seconds = scenes.reduce((n, s) => n + (s.clipLength ?? 0), 0);
+      if (scenes.every((s) => s.kind === 'video') && seconds >= AUTO_MIN_SECONDS) setAuto({ videos: scenes, genre });
+      else begin({ ...emptyProject(genre ?? 'shop'), scenes });
     } finally {
       setBusy(false);
     }
@@ -127,6 +135,8 @@ export default function App() {
           <Home works={works} busy={busy} onFiles={(f, g) => void start(f, g)} onOpen={open} onRemove={(p) => void remove(p)} onInfo={() => setPanel('info')} onFeedback={() => setPanel('feedback')} />
         )}
       </main>
+      {auto && <AutoSheet videos={auto.videos} genre={auto.genre ?? 'trip'} onDone={begin} onClose={() => setAuto(null)}
+        onManual={() => begin({ ...emptyProject(auto.genre ?? 'shop'), scenes: auto.videos })} />}
       {panel === 'info' && <InfoSheet onClose={() => setPanel(null)} onFeedback={() => setPanel('feedback')} />}
       {panel === 'feedback' && <FeedbackSheet onClose={() => setPanel(null)} />}
       {panel === 'export' && project && <ResultSheet project={project} onClose={() => setPanel(null)} />}

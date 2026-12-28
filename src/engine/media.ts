@@ -1,7 +1,7 @@
 import type { Scene } from '../types';
 
 export const MAX_SCENES = 12;
-const MAX_VIDEO_MB = 300;
+const MAX_VIDEO_MB = 1000;
 const MAX_EDGE = 1920;
 
 export class MediaError extends Error {}
@@ -50,7 +50,7 @@ async function readImage(file: File): Promise<Scene> {
 
 async function readVideo(file: File): Promise<Scene> {
   if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-    throw new MediaError(`「${file.name}」は大きすぎます（${MAX_VIDEO_MB}MBまで）。スマホの編集機能で短く切ってからお試しください。`);
+    throw new MediaError(`「${file.name}」は大きすぎます（1GBまで）。画質を4KからフルHDに下げて撮るか、短く切ってからお試しください。`);
   }
   const url = URL.createObjectURL(file);
   try {

@@ -1,8 +1,10 @@
-import { ArrowDown, ArrowLeft, ArrowUp, Clapperboard, Plus, Trash2, Volume2, VolumeX } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowUp, Clapperboard, Plus, Shuffle, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COLORS, GENRES, GENRE_ORDER } from '../data/genres';
 import { SIZES, inkOn, showsWhole } from '../engine/draw';
-import { MAX_SCENES } from '../engine/media';
+import { analyzeVideo } from '../engine/analyze';
+import { MAX_SCENES, MediaError } from '../engine/media';
+import { nextScene } from '../engine/pick';
 import { MAX_SECONDS, buildTimeline } from '../engine/timeline';
 import type { DesignId, MusicId, Pace, Project, Ratio, Scene } from '../types';
 import { PickButton } from './Home';
@@ -61,6 +63,43 @@ export function Editor({ project, busy, onChange, onAdd, onBack, onExport, onNot
     onChange((p) => ({ ...p, scenes: p.scenes.filter((s) => s.id !== gone.id) }));
     onNotice('場面を外しました', () => onChange((p) => ({ ...p, scenes: [...p.scenes.slice(0, i), gone, ...p.scenes.slice(i)] })));
   };
+  // 選ばれている種類が、画面の右に隠れないようにする
+  const [firstGenre] = useState(project.genre);
+  const reveal = useCallback((el: HTMLButtonElement | null) => {
+    const row = el?.parentElement;
+    if (el && row) row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
+  }, []);
+  const [finding, setFinding] = useState<{ id: string; rate: number } | null>(null);
+  const seen = useRef(new Map<string, number[]>());
+  const leaving = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const control = new AbortController();
+    leaving.current = control;
+    return () => control.abort();
+  }, []);
+  /** 同じ動画の中から、まだ使っていない別の場面に替える */
+  const swap = async (i: number) => {
+    const s = project.scenes[i];
+    const signal = leaving.current?.signal;
+    setFinding({ id: s.id, rate: 0 });
+    try {
+      const source = await analyzeVideo(s.blob, (rate) => setFinding({ id: s.id, rate }), signal);
+      if (signal?.aborted) return;
+      const used = project.scenes.filter((o) => o.blob === s.blob).map((o) => o.clipStart ?? 0);
+      const past = seen.current.get(s.id) ?? [];
+      const start = nextScene(source, timeline.segments[i].duration, used, past);
+      if (start === null) onNotice('ほかに使える場面がありません。「始まり」を動かして選べます。');
+      else {
+        seen.current.set(s.id, [...past, s.clipStart ?? 0]);
+        patch(s.id, { clipStart: start });
+        show(i);
+      }
+    } catch (e) {
+      if (!signal?.aborted) onNotice(e instanceof MediaError ? e.message : '場面を探せませんでした。もう一度お試しください。');
+    } finally {
+      if (!signal?.aborted) setFinding(null);
+    }
+  };
   const seconds = Math.round(timeline.total);
   const empty = project.scenes.length === 0;
   const exportButton = (
@@ -85,10 +124,10 @@ export function Editor({ project, busy, onChange, onAdd, onBack, onExport, onNot
 
       <div className="space-y-8 px-4 pb-32 pt-5 md:order-1 md:px-0 md:pb-16 md:pt-14">
         <section>
-          <h2 className="text-lg font-bold">写真にひとこと</h2>
+          <h2 className="text-lg font-bold">{project.scenes.some((s) => s.kind === 'image') || empty ? '写真' : '場面'}にひとこと</h2>
           <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="何の紹介？">
             {GENRE_ORDER.map((id) => (
-              <button key={id} type="button" aria-pressed={project.genre === id} onClick={() => set({ genre: id, color: GENRES[id].color, design: GENRES[id].design, music: project.music === 'none' ? 'none' : GENRES[id].music })}
+              <button key={id} type="button" ref={id === firstGenre ? reveal : undefined} aria-pressed={project.genre === id} onClick={() => set({ genre: id, color: GENRES[id].color, design: GENRES[id].design, music: project.music === 'none' ? 'none' : GENRES[id].music })}
                 className="choice shrink-0 whitespace-nowrap px-4">{GENRES[id].label}</button>
             ))}
           </div>
@@ -122,6 +161,11 @@ export function Editor({ project, busy, onChange, onAdd, onBack, onExport, onNot
                   </div>
                 )}
                 <div className="mt-1 flex items-center gap-1 text-sub">
+                  {s.kind === 'video' && (s.clipLength ?? 0) >= timeline.segments[i].duration * 2 && (
+                    <button type="button" className="mini-btn" disabled={finding !== null} onClick={() => void swap(i)}>
+                      <Shuffle className="h-4 w-4" aria-hidden />{finding?.id === s.id ? `探しています ${Math.round(finding.rate * 100)}％` : '別の場面'}
+                    </button>
+                  )}
                   {s.kind === 'video' ? (
                     <button type="button" className="mini-btn" aria-pressed={s.clipSound !== false} onClick={() => patch(s.id, { clipSound: s.clipSound === false })}>
                       {s.clipSound === false ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}{s.clipSound === false ? '元の音なし' : '元の音あり'}

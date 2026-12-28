@@ -1,4 +1,4 @@
-export type GenreId = 'shop' | 'club' | 'work' | 'biz' | 'town';
+export type GenreId = 'shop' | 'club' | 'work' | 'biz' | 'town' | 'trip';
 export type Ratio = 'tall' | 'square' | 'wide';
 export type DesignId = 'bold' | 'soft' | 'news';
 export type MusicId = 'bright' | 'calm' | 'pop' | 'none';

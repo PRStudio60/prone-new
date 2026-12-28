@@ -33,6 +33,19 @@ interface Props {
   label: string;
 }
 
+/** 動画の場面がこれより多いときは、前後の場面だけを開く */
+const KEEP_ALL = 4;
+
+const release = (v: HTMLVideoElement) => {
+  v.pause();
+  v.onseeked = null;
+  v.onloadeddata = null;
+  const url = v.src;
+  v.removeAttribute('src');
+  v.load();
+  URL.revokeObjectURL(url);
+};
+
 const clock = (s: number) => `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`;
 
 export function StagePlayer({ project, ambient = false, autoPlay = false, seek, className = '', label }: Props) {
@@ -60,17 +73,34 @@ export function StagePlayer({ project, ambient = false, autoPlay = false, seek, 
     }, canvas.width, canvas.height);
   }, []);
 
+  const openVideos = useCallback(() => {
+    const { project: p, timeline: tl, time: t } = live.current;
+    const all = p.scenes.filter((s) => s.kind === 'video').length <= KEEP_ALL;
+    const at = segmentAt(tl, t);
+    const want = new Set(p.scenes.filter((s, i) => s.kind === 'video' && (all || (i >= at - 1 && i <= at + 1))).map((s) => s.id));
+    for (const [id, v] of videos.current) {
+      if (want.has(id)) continue;
+      release(v);
+      videos.current.delete(id);
+    }
+    for (const s of p.scenes) {
+      if (!want.has(s.id) || videos.current.has(s.id)) continue;
+      const v = document.createElement('video');
+      v.playsInline = true;
+      v.preload = 'auto';
+      v.src = URL.createObjectURL(s.blob);
+      v.currentTime = s.clipStart ?? 0;
+      v.onseeked = paint;
+      v.onloadeddata = paint;
+      videos.current.set(s.id, v);
+    }
+  }, [paint]);
+
   // 場面の素材を用意する
   const sceneKey = project.scenes.map((s) => s.id).join();
   useEffect(() => {
     let alive = true;
-    const ids = new Set(project.scenes.map((s) => s.id));
-    for (const [id, v] of videos.current) {
-      if (ids.has(id)) continue;
-      v.pause();
-      URL.revokeObjectURL(v.src);
-      videos.current.delete(id);
-    }
+    openVideos();
     for (const s of project.scenes) {
       if (s.kind === 'image') {
         if (pictures.current.has(s.id)) continue;
@@ -78,33 +108,22 @@ export function StagePlayer({ project, ambient = false, autoPlay = false, seek, 
           pictures.current.set(s.id, { source, width: s.width, height: s.height });
           if (alive) paint();
         }).catch(() => undefined);
-      } else if (!videos.current.has(s.id)) {
-        const v = document.createElement('video');
-        v.playsInline = true;
-        v.preload = 'auto';
-        v.src = URL.createObjectURL(s.blob);
-        v.currentTime = s.clipStart ?? 0;
-        v.onseeked = paint;
-        v.onloadeddata = paint;
-        videos.current.set(s.id, v);
       }
     }
     return () => {
       alive = false;
     };
-  }, [sceneKey, paint]);
+  }, [sceneKey, paint, openVideos]);
 
   useEffect(() => () => {
-    for (const v of videos.current.values()) {
-      v.pause();
-      URL.revokeObjectURL(v.src);
-    }
+    for (const v of videos.current.values()) release(v);
     videos.current.clear();
   }, []);
 
   /** 今の時間に合わせて、動画の場面を動かす・止める */
   const syncVideos = useCallback((run: boolean, quiet: boolean) => {
     const { project: p, timeline: tl, time: t } = live.current;
+    openVideos();
     const now = tl.segments[segmentAt(tl, t)];
     p.scenes.forEach((s, i) => {
       const v = videos.current.get(s.id);
@@ -128,7 +147,7 @@ export function StagePlayer({ project, ambient = false, autoPlay = false, seek, 
         if (Math.abs(v.currentTime - target) > 0.12 && !v.seeking) v.currentTime = target;
       }
     });
-  }, []);
+  }, [openVideos]);
 
   const jump = useCallback((t: number) => {
     live.current.time = t;

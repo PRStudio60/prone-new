@@ -137,7 +137,7 @@ async function render(id: Exclude<MusicId, 'none'>) {
     const [root, ...upper] = chord;
     if (id === 'calm') {
       bass(root, at, beat * 3.6, 0.17);
-      [0, 1, 2, 1, 2, 1, 2, 1].forEach((n, i) => piano(upper[n], at + i * step + human(i + bar) * 0.012, 1.7, 0.052 + human(i) * 0.012, -0.25 + n * 0.2));
+      [0, 1, 2, 1, 2, 1, 2, 1].forEach((n, i) => piano(upper[n], Math.max(0, at + i * step + human(i + bar) * 0.012), 1.7, 0.052 + human(i) * 0.012, -0.25 + n * 0.2));
     } else {
       const hits = id === 'pop' ? [0, 1.5, 3] : [0, 1.5, 2.5];
       hits.forEach((b, i) => {

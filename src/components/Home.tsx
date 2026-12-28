@@ -55,7 +55,7 @@ export function Home({ works, busy, onFiles, onOpen, onRemove, onInfo, onFeedbac
       <section className="grid items-center gap-6 pb-10 pt-3 md:grid-cols-[1fr_300px] md:gap-14 md:pt-8">
         <div className="text-center md:text-left">
           <p className="text-[2rem] font-extrabold leading-[1.3] tracking-tight sm:text-5xl sm:leading-[1.25]">写真を選ぶだけで、<br />PR動画。</p>
-          <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-sub md:mx-0 md:text-lg">写真にひとこと添えると、音楽つきの短い動画になります。お店、部活、作品の紹介に。</p>
+          <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-sub md:mx-0 md:text-lg">写真にひとこと添えると、音楽つきの短い動画に。長い動画は、良い場面を自動で選びます。</p>
           <PickButton onFiles={onFiles} busy={busy} className="btn-main mt-5 h-16 w-full max-w-md text-lg md:w-auto md:px-10">
             <ImagePlus className="h-6 w-6" aria-hidden />{busy ? '読み込んでいます…' : '写真・動画を選ぶ'}
           </PickButton>

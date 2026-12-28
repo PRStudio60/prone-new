@@ -4,7 +4,16 @@ import { decodeImage } from '../engine/media';
 import { buildTimeline } from '../engine/timeline';
 import type { Project, Scene } from '../types';
 
-async function pictureOf(scene: Scene): Promise<Picture> {
+// 同じ動画を一度にたくさん開くと止まる端末があるので、1本ずつ開く
+let queue: Promise<unknown> = Promise.resolve();
+function pictureOf(scene: Scene): Promise<Picture> {
+  if (scene.kind === 'image') return readPicture(scene);
+  const next = queue.then(() => readPicture(scene));
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+async function readPicture(scene: Scene): Promise<Picture> {
   if (scene.kind === 'image') return { source: await decodeImage(scene.blob), width: scene.width, height: scene.height };
   const v = document.createElement('video');
   v.muted = true;
@@ -28,6 +37,8 @@ async function pictureOf(scene: Scene): Promise<Picture> {
     c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
     return { source: c, width: c.width, height: c.height };
   } finally {
+    v.removeAttribute('src');
+    v.load();
     URL.revokeObjectURL(url);
   }
 }

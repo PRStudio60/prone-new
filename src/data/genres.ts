@@ -11,7 +11,7 @@ export interface Genre {
   endHint: { name: string; message: string; place: string };
 }
 
-export const GENRE_ORDER: GenreId[] = ['shop', 'club', 'work', 'biz', 'town'];
+export const GENRE_ORDER: GenreId[] = ['shop', 'club', 'work', 'biz', 'town', 'trip'];
 
 export const GENRES: Record<GenreId, Genre> = {
   shop: {
@@ -38,6 +38,11 @@ export const GENRES: Record<GenreId, Genre> = {
     label: 'まち・活動', tag: '#地域活動', color: '#2f9e7a', design: 'news', music: 'calm',
     hints: ['何についてのお知らせ？', 'いちばん伝えたいことは？', '参加するとどうなる？', 'いつ・どこで？'],
     endHint: { name: '例：団体・活動の名前', message: '例：どなたでも参加できます', place: '例：3月10日（日）10時〜 市民会館' },
+  },
+  trip: {
+    label: 'おでかけ・風景', tag: '#おでかけ', color: '#2f9e7a', design: 'soft', music: 'calm',
+    hints: ['ここは、どんな場所？', 'いちばん見てほしい所は？', 'そのとき、どう感じた？', 'どんな人に来てほしい？'],
+    endHint: { name: '例：場所の名前', message: '例：お散歩に、ちょうどいい場所です', place: '例：駅から歩いて10分' },
   },
 };
 
