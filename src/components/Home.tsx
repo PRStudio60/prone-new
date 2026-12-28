@@ -1,3 +1,4 @@
+import { MoreApps } from './MoreApps';
 import { ImagePlus, Play, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { GENRES } from '../data/genres';
@@ -117,6 +118,7 @@ export function Home({ works, busy, onFiles, onOpen, onRemove, onInfo, onFeedbac
         <button type="button" onClick={onFeedback} className="h-11">ご意見・不具合</button>
         <a className="inline-flex h-11 items-center" target="_blank" rel="noreferrer"
           href={`https://x.com/intent/post?text=${encodeURIComponent('写真を選ぶだけで、音楽つきのPR動画ができるアプリ「PROne」')}&url=${encodeURIComponent(location.origin)}`}>Xで紹介する</a>
+        <div className="w-full"><MoreApps className="mt-2" /></div>
       </footer>
 
       {viewing !== null && samples[viewing] && (
